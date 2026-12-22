@@ -77,6 +77,15 @@ int main() {
     Fake g(false, 0x90, 1, 3);  // outside the searched range: must be refused
     Check(!g.Run(&r).empty(), "an unknown layout is refused");
   }
+  {  // no layout needed: Windows reads / writes another thread's slots
+    std::string w = flsl::ApiCheck();
+    Check(w.empty(), ("another thread's slots through FlsGetValue / FlsSetValue" + (w.empty() ? "" : ": " + w)).c_str());
+    static uintptr_t v[flsl::kMaxIndex];
+    bool same = flsl::ApiRead(flsl::MyFlsData(), v);
+    for (uint32_t i = 1; i < flsl::kMaxIndex; ++i) same &= v[i] == (uintptr_t)FlsGetValue(i);
+    Check(same, "ApiRead = FlsGetValue on this thread");
+    Check(!flsl::ApiRead(0x10, v) && flsl::MyFlsData() == fd, "a bad address is refused, own FlsData back");
+  }
   printf("%s\n", g_fail ? "FAILED" : "ALL OK");
   return g_fail;
 }

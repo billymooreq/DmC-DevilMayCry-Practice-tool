@@ -32,7 +32,10 @@ void Write(const char* fmt, ...) {
   std::lock_guard<std::mutex> lk(g_mu);
   if (!g_opened) {
     g_opened = true;
-    g_file = _wfopen(util::InExeDir(L"DmCPracticeTool.log").c_str(), L"w");
+    const std::wstring path = util::InExeDir(L"DmCPracticeTool.log");
+    g_file = _wfopen(path.c_str(), L"w");  // a new log for every start
+    // then append: every write goes to the end, also after a line somebody else added (CrashLine in savestate.cpp)
+    if (g_file) fclose(g_file), g_file = _wfopen(path.c_str(), L"a");
   }
   if (g_file) {
     fputs(line, g_file);

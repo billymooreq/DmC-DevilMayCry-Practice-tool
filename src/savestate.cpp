@@ -2450,23 +2450,34 @@ uintptr_t* TlsCell(uintptr_t teb, int i) {  // 32-bit TEB: TlsSlots[64] at 0xE10
 // that points into the snapshot as it was at the save; a thread born after the save gets NULL there (the CRT makes
 // a new _ptd when that thread needs one and frees nothing when it ends).
 // Where the slots are (TEB.FlsData, 32-bit TEB +0xFB4) differs between Windows builds: found on the game thread with
-// marker values and checked slot by slot against FlsGetValue (#32, fls_layout.h). Not found = no saves (g_flsOk < 0).
+// marker values and checked slot by slot against FlsGetValue (#32, fls_layout.h). Not found: Windows reads and writes
+// them for us (flsl::ApiRead / ApiPut). Neither works: save states go on without the FLS slots (never refused), as before #27.
 // Windows 10 2004+: {LIST_ENTRY; void* chunk[8]}, chunk k = 1 + (16 << k) words, word 0 not a slot.
 std::vector<uintptr_t> g_crtSegs;
 uint64_t g_gameCreated = 0;  // the game thread's creation time
-int g_flsOk = 0;  // 0 not checked, 1 layout found, -1 not
+enum : int { kFlsNone = -1, kFlsUnknown = 0, kFlsLayout = 1, kFlsApi = 2 };
+int g_flsMode = kFlsUnknown;
+int g_flsForce = kFlsUnknown;  // tests (ss fls api|none|auto): this mode, whatever works here
 flsl::Layout g_flsLayout;
 bool FlsRead(uintptr_t a, uint32_t& v) { return util::Read(a, v); }
-std::string g_flsWhy = "FLS layout not checked yet (first save/load)";
+std::string g_flsWhy = "FLS not checked yet (first save/load)";
+// f(slot number, value, put) for the slots of a thread; put(v) writes the slot. Game thread only. Also while paused.
 template <class F>
 void ForFls(uintptr_t teb, F f) {
   uintptr_t fd = 0;
-  if (g_flsOk <= 0 || !teb || !util::Read(teb + 0xFB4, fd) || !fd) return;
+  if (g_flsMode <= 0 || !teb || !util::Read(teb + flsl::kTebFlsData, fd) || !fd) return;
+  if (g_flsMode == kFlsApi) {
+    static uintptr_t vals[flsl::kMaxIndex];
+    if (!flsl::ApiRead(fd, vals)) return;
+    for (uint32_t i = 1; i < flsl::kMaxIndex; ++i)
+      f((uint16_t)i, vals[i], [&](uintptr_t v) { return flsl::ApiPut(fd, i, v); });
+    return;
+  }
   const flsl::Layout& l = g_flsLayout;
   auto slot = [&](uint32_t index, uintptr_t cell) {
     uintptr_t v = 0;
     if (!util::Read(cell, v)) return false;
-    f((uint16_t)index, (uintptr_t*)cell, v);
+    f((uint16_t)index, v, [&](uintptr_t n) { return *(uintptr_t*)cell = n, true; });
     return true;
   };
   if (l.flat) {
@@ -2483,54 +2494,61 @@ void ForFls(uintptr_t teb, F f) {
 }
 // Game thread, not paused (heap calls).
 void CheckFlsLayout() {
-  if (g_flsOk) return;
-  g_flsOk = -1;
-  HMODULE crt = GetModuleHandleW(L"msvcr100.dll");
-  auto gp = crt ? (void*(__cdecl*)())GetProcAddress(crt, "_getptd") : nullptr;
-  uintptr_t teb = (uintptr_t)NtCurrentTeb(), fd = 0;
-  HANDLE ph = GetProcessHeap();
-  if (!gp || !util::Read(teb + 0xFB4, fd) || !fd) {
-    g_flsWhy = "FLS: no msvcr100!_getptd / TEB.FlsData - no save states";
-    LOG("savestate: %s", g_flsWhy.c_str());
-    return;
-  }
-  uintptr_t me = (uintptr_t)gp();
+  if (g_flsMode) return;
+  g_flsMode = kFlsNone;
   FILETIME ct{}, et{}, kt{}, ut{};
   if (GetThreadTimes(GetCurrentThread(), &ct, &et, &kt, &ut))
     g_gameCreated = ((uint64_t)ct.dwHighDateTime << 32) | ct.dwLowDateTime;
-  DWORD idx[24];  // enough for slots in two chunks at least
-  std::vector<flsl::Probe> probes;
-  for (DWORD& i : idx) {
-    i = FlsAlloc(nullptr);
-    uint32_t v = 0x5AFE0001u + (uint32_t)(&i - idx) * 0x100;
-    if (i != FLS_OUT_OF_INDEXES && FlsSetValue(i, (void*)(uintptr_t)v)) probes.push_back({i, v});
-  }
-  fd = util::ReadOr<uintptr_t>(teb + 0xFB4);
-  std::string bad = flsl::Find(fd, probes, FlsRead,
-                               [](uint32_t i) { return (uint32_t)(uintptr_t)FlsGetValue(i); }, &g_flsLayout);
-  for (DWORD i : idx)
-    if (i != FLS_OUT_OF_INDEXES) FlsSetValue(i, nullptr), FlsFree(i);
-  if (!bad.empty()) {
-    g_flsWhy = Fmt("FLS: layout not found on this Windows (%s) - no save states", bad.c_str());
-    LOG("savestate: %s; %zu probes; FlsData %08X, process heap block %ld B", g_flsWhy.c_str(), probes.size(),
-        (unsigned)fd, HeapValidate(ph, 0, (void*)fd) ? (long)HeapSize(ph, 0, (void*)fd) : -1L);
-    std::string w;
-    for (int i = 0; i < 32; ++i) w += Fmt(" %08X", (unsigned)util::ReadOr<uintptr_t>(fd + i * 4));
-    LOG("savestate: FlsData words:%s", w.c_str());
-    return;
-  }
-  bool found = false;
-  g_flsOk = 1;
-  ForFls(teb, [&](uint16_t, uintptr_t*, uintptr_t v) { found |= v == me; });
-  if (!found) {
-    g_flsOk = -1;
-    g_flsWhy = "FLS: msvcr100's _ptd not among the slots - no save states";
+  if (g_flsForce == kFlsNone) {
+    g_flsWhy = "FLS: off (test) - save states go on without the FLS slots";
     LOG("savestate: %s", g_flsWhy.c_str());
     return;
   }
-  g_flsWhy = Fmt("FLS layout OK (%s at +0x%X, head %u, FlsData block %ld B; every slot = FlsGetValue; msvcr100 _ptd "
-                 "%08X found)", g_flsLayout.flat ? "flat" : "chunks", g_flsLayout.ptrOff, g_flsLayout.head,
-                 HeapValidate(ph, 0, (void*)fd) ? (long)HeapSize(ph, 0, (void*)fd) : -1L, (unsigned)me);
+  HMODULE crt = GetModuleHandleW(L"msvcr100.dll");
+  auto gp = crt ? (void*(__cdecl*)())GetProcAddress(crt, "_getptd") : nullptr;
+  uintptr_t me = gp ? (uintptr_t)gp() : 0, teb = (uintptr_t)NtCurrentTeb();
+  auto ptdFound = [&](int mode) {  // the game's _ptd (if we know it) must be among the slots of this thread
+    g_flsMode = mode;
+    bool found = !me;
+    ForFls(teb, [&](uint16_t, uintptr_t v, const auto&) { found |= v == me; });
+    if (!found) g_flsMode = kFlsNone;
+    return found;
+  };
+  std::string bad = "test";
+  if (g_flsForce != kFlsApi) {
+    DWORD idx[24];  // enough for slots in two chunks at least
+    std::vector<flsl::Probe> probes;
+    for (DWORD& i : idx) {
+      i = FlsAlloc(nullptr);
+      uint32_t v = 0x5AFE0001u + (uint32_t)(&i - idx) * 0x100;
+      if (i != FLS_OUT_OF_INDEXES && FlsSetValue(i, (void*)(uintptr_t)v)) probes.push_back({i, v});
+    }
+    uintptr_t fd = util::ReadOr<uintptr_t>(teb + flsl::kTebFlsData);
+    bad = flsl::Find(fd, probes, FlsRead, [](uint32_t i) { return (uint32_t)(uintptr_t)FlsGetValue(i); }, &g_flsLayout);
+    for (DWORD i : idx)
+      if (i != FLS_OUT_OF_INDEXES) FlsSetValue(i, nullptr), FlsFree(i);
+    HANDLE ph = GetProcessHeap();
+    long size = fd && HeapValidate(ph, 0, (void*)fd) ? (long)HeapSize(ph, 0, (void*)fd) : -1L;
+    if (bad.empty() && !ptdFound(kFlsLayout)) bad = "msvcr100's _ptd not among the slots";
+    if (bad.empty()) {
+      g_flsWhy = Fmt("FLS layout OK (%s at +0x%X, head %u, FlsData block %ld B; every slot = FlsGetValue; msvcr100 _ptd "
+                     "%08X found)", g_flsLayout.flat ? "flat" : "chunks", g_flsLayout.ptrOff, g_flsLayout.head, size,
+                     (unsigned)me);
+      LOG("savestate: %s", g_flsWhy.c_str());
+      return;
+    }
+    std::string w;
+    for (int i = 0; fd && i < 32; ++i) w += Fmt(" %08X", (unsigned)util::ReadOr<uintptr_t>(fd + i * 4));
+    LOG("savestate: FLS layout not found (%s); %zu probes; FlsData %08X, process heap block %ld B, words:%s", bad.c_str(),
+        probes.size(), (unsigned)fd, size, w.c_str());
+  }
+  std::string api = flsl::ApiCheck();
+  if (api.empty() && !ptdFound(kFlsApi)) api = "msvcr100's _ptd not among the slots";
+  if (api.empty())
+    g_flsWhy = Fmt("FLS through FlsGetValue / FlsSetValue OK (layout: %s; msvcr100 _ptd %08X found)", bad.c_str(), (unsigned)me);
+  else
+    g_flsWhy = Fmt("FLS: NOT handled, save states go on without it (layout: %s; FlsGetValue / FlsSetValue: %s)", bad.c_str(),
+                   api.c_str());
   LOG("savestate: %s", g_flsWhy.c_str());
 }
 // A pointer into the snapshot: a msvcr100 / physics heap segment (also one allocated after a save: an orphan after
@@ -3179,8 +3197,6 @@ std::string DoSave(int s) {
   CrtSegments();
   ListGameThreads();
   CheckFlsLayout();  // #27
-  if (g_flsOk < 0 && (inc & kIncFls))  // #32: a load could corrupt the game's heap later: refuse, no risk
-    return Say(false, "Save states don't work on this Windows version yet", "save: refused - " + g_flsWhy);
   DWORD renderTid = RenderTid();  // #27
   uintptr_t exeBase = (uintptr_t)GetModuleHandleW(nullptr);
   auto include = [&](const MEMORY_BASIC_INFORMATION& mbi, uint8_t* kind, uintptr_t* caller) -> bool {
@@ -3388,7 +3404,7 @@ std::string DoSave(int s) {
     auto flsTake = [&](DWORD tid, uint64_t created, uintptr_t teb) {  // #27
       if (sl.flsThreads.size() >= sl.flsThreads.capacity()) return;
       uint32_t b = (uint32_t)sl.fls.size();
-      ForFls(teb, [&](uint16_t pos, uintptr_t*, uintptr_t v) {
+      ForFls(teb, [&](uint16_t pos, uintptr_t v, const auto&) {
         if (v && sl.fls.size() < sl.fls.capacity()) sl.fls.push_back({pos, v});
       });
       sl.flsThreads.push_back({tid, created, b, (uint32_t)sl.fls.size()});
@@ -3953,19 +3969,18 @@ std::string DoLoad(int s) {
       }
     }
   int flsBack = 0, flsCleared = 0, flsGone = 0;  // #27: FLS words into the snapshot as at the save
-  if (!fail && g_flsOk > 0 && (g_inc & kIncFls)) {
+  if (!fail && g_flsMode > 0 && (g_inc & kIncFls)) {
     auto flsPut = [&](DWORD tid, uint64_t created, uintptr_t teb) {
       const Slot::FlsThread* was = nullptr;
       for (const Slot::FlsThread& x : sl.flsThreads)
         if (x.tid == tid && x.created == created) was = &x;
-      ForFls(teb, [&](uint16_t pos, uintptr_t* cell, uintptr_t now) {
+      ForFls(teb, [&](uint16_t pos, uintptr_t now, const auto& put) {
         uintptr_t old = 0;
         if (was)
           for (uint32_t i = was->begin; i < was->end; ++i)
             if (sl.fls[i].pos == pos) old = sl.fls[i].value;
         if (now == old || (!InSnapshotMem(now) && !InSnapshotMem(old))) return;
-        *cell = old;
-        ++(was ? flsBack : flsCleared);
+        if (put(old)) ++(was ? flsBack : flsCleared);
       });
     };
     flsPut(GetCurrentThreadId(), g_gameCreated, (uintptr_t)NtCurrentTeb());
@@ -4109,7 +4124,7 @@ std::string DoLoad(int s) {
     LOG("savestate: load slot %d: msvcr100 %s; entries %d, at the save %d (%s); FLS words into the snapshot: %d put "
         "back, %d cleared (threads born after the save), %d threads ended since the save%s",
         s + 1, oc.c_str(), n, sl.onexitN, ok && n == sl.onexitN ? "as saved" : "NOT as saved", flsBack, flsCleared,
-        flsGone, g_flsOk > 0 ? "" : (" - " + g_flsWhy).c_str());
+        flsGone, g_flsMode == kFlsLayout ? "" : (" - " + g_flsWhy).c_str());
   }
   // #28: the ended threads of the dropped timeline: wait until they are gone; a TerminateThread'ed WOW64 thread leaves
   // its 32-bit stack reserved (~1 MB of address space each, measured) - free it; the game's handles naming it are of
@@ -5465,7 +5480,7 @@ std::vector<std::string> Command(const std::vector<std::string>& a) {
       out.push_back(l);
       for (int i = 0; f && i < 16; ++i) {
         uintptr_t c = util::ReadOr<uintptr_t>(f + i * 4);
-        if (c < 0x10000 || c == f) continue;
+        if (c < 0x10000 || c == f || (c & 7)) continue;  // not a heap block: HeapValidate would fault inside
         SIZE_T sz = HeapValidate(GetProcessHeap(), 0, (void*)c) ? HeapSize(GetProcessHeap(), 0, (void*)c) : 0;
         std::string w = Fmt("  [+%X] -> %08X (process heap block %ld B):", i * 4, (unsigned)c, (long)sz);
         for (SIZE_T k = 0; k < sz && k < 0x200; k += 4) w += Fmt(" %X", (unsigned)util::ReadOr<uintptr_t>(c + k));
@@ -5482,7 +5497,29 @@ std::vector<std::string> Command(const std::vector<std::string>& a) {
       int n = 0;
       for (const PtdThread& t : g_ptdThreads)
         if (n++ < 3) dump(t.tid, t.teb);
+      if (a.size() > 1 && (a[1] == "api" || a[1] == "none" || a[1] == "auto")) {  // tests: the way other Windows go
+        g_flsForce = a[1] == "api" ? kFlsApi : a[1] == "none" ? kFlsNone : kFlsUnknown;
+        g_flsMode = kFlsUnknown;
+      }
       CheckFlsLayout();
+      if (a.size() > 1 && a[1] == "compare" && g_flsMode == kFlsLayout) {  // both ways, every thread
+        int same = 0, diff = 0, words = 0;
+        long long t0 = RealQpc(), api = 0;
+        for (const PtdThread& t : g_ptdThreads) {
+          std::vector<std::pair<uint16_t, uintptr_t>> x, y;
+          ForFls(t.teb, [&](uint16_t i, uintptr_t v, const auto&) { if (v) x.push_back({i, v}); });
+          t0 = RealQpc();
+          g_flsMode = kFlsApi;
+          ForFls(t.teb, [&](uint16_t i, uintptr_t v, const auto&) { if (v) y.push_back({i, v}); });
+          g_flsMode = kFlsLayout;
+          api += RealQpc() - t0;
+          ++(x == y ? same : diff), words += (int)x.size();
+        }
+        LARGE_INTEGER f;
+        QueryPerformanceFrequency(&f);
+        out.push_back(Fmt("FLS compare: %d threads the same both ways, %d differ; %d words; API way %.2f ms", same, diff,
+                          words, api * 1000.0 / f.QuadPart));
+      }
       out.push_back(g_flsWhy);
       return out;
     });
