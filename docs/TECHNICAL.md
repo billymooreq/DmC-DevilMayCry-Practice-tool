@@ -93,6 +93,14 @@ health right after the call returns.
   `DVButtonMap`, key and pad names from its `DMCKbdInputConfig.ini` / `DMCGamepadInputConfig.ini`. Button numbers
   differ between v1.3 and v1.0, so they are taken by name from the game's `ENTButton` enum. Frames are counted in
   game time without the world's slow-downs (hit stops), times Game speed; nothing counts while the game is paused.
+- Super jump timing (`src/tricktiming.cpp`): releasing the shot starts the hover action; 0.233 s and 0.65 s later the
+  game takes the pawn's current velocity as a new jump. Trick Up moves the pawn 500 units up in one step 0.2 s after
+  the press, so if one of those two moments is the very next step, the huge velocity of that step becomes a jump. The
+  windows are one step long at any FPS. The bar runs by the clock and stops at the key / button press itself (read
+  every 1 ms). "Green always counts": 0.2 s and 0.65 s are whole numbers of frames at 60 and 120 FPS, so tiny jitter
+  moves the window by a frame; the tool sets the `LiveExecuteTime` of the teleport and of the first window in the
+  pawn's `m_Timeline.m_ScheduledItems`, and ends the hover action (`EndAction`) right after the teleport for the second
+  one. Things move by 1-3 frames; the FPS is not changed. The sounds (`src/cuesound.cpp`) are played through WASAPI.
 - Skip cutscenes calls the game's own cutscene cancel (the same path as its Skip button) while a cutscene plays.
   Skip hints & pop-ups presses the game's own OK callback of the item screen and hides tutorial hints.
 - Timers (`src/timers.cpp`) sample the same two values the community LiveSplit autosplitter reads — the loading flag

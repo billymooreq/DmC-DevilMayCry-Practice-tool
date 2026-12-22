@@ -1,8 +1,8 @@
 # DmC Practice Tool
 
 A practice and training tool for **DmC: Devil May Cry** (PC): cheats, mission and checkpoint select, save states,
-enemy spawner, damage log, hitbox and trigger view, an input display, a free camera, speedrun timers and one-click
-unlocks — all in an in-game menu.
+enemy spawner, damage log, hitbox and trigger view, an input display, a Vergil super jump trainer, a free camera,
+speedrun timers and one-click unlocks — all in an in-game menu.
 
 ![Game version](https://img.shields.io/badge/game-v1.3%20%28current%20Steam%29-brightgreen)
 ![v1.0](https://img.shields.io/badge/game-v1.0%20%282013%29-brightgreen)
@@ -43,6 +43,8 @@ Good to know before you start:
 ## The menu
 
 - The menu is a list. Point at any line and a short help text appears at the bottom.
+- **SPEEDRUN** at the top of the menu turns **Speedrun mode** on and off from any tab: all cheats off and locked,
+  ready for a run (more under Runs). It is green while it is on.
 - Drag the edges of the menu window to make it bigger or smaller — the text grows with it.
   **Settings** → **Reset window size and position** puts it back.
 - **Numbers:** drag the slider, use the arrows, or click the number and type any value (for example a game speed
@@ -139,6 +141,15 @@ the **Key bindings** window (**Hotkeys** tab). Cheats, Practice, Enemies and Vis
   label says which parts of the level the zone loads. A faint zone is switched off for now.
 - **Grid (1 m)** on the triggers — a 1 m grid on the trigger areas near the camera, so their size is easy to read.
 - **Invisible walls** — the walls you can't see that stop Dante (with an optional 1 m grid).
+- **Super jump timing** (Vergil only, in the Vergil's Downfall DLC) — a bar on screen that helps you learn Vergil's
+  super jump. Jump, shoot, let the shoot button go and press **Trick Up** when the line is in one of the two green
+  zones. Don't hold a direction. The line stops where you pressed, and below it you see how many frames early or late
+  you were, the height of the jump and your last tries. A lower FPS makes the zones wider. It counts as a cheat.
+  - **Green always counts** — a press in the green is always a super jump. Off by default. It helps you: the normal
+    game sometimes misses by a frame even when you press in the green.
+  - **Sound** — a beep on each green zone and two quiet ticks that count to the second one.
+  - **Size**, **Width**, **History**, **Background**, **Clear**, **Reset position**. Drag the bar while the menu is
+    open.
 - **Input display** — your inputs on screen, like in a fighting game's training mode: newest on top, with how
   many frames each was held. It shows the game's actions (Melee, Special, Shoot, Jump, Angel, Demon, Evade, Devil
   Trigger, weapon switches…), so keyboard and gamepad look the same and your button settings in the game are
@@ -151,35 +162,7 @@ the **Key bindings** window (**Hotkeys** tab). Cheats, Practice, Enemies and Vis
   - It only shows, it's not a cheat: no "Practice Tool Active", works in Speedrun mode. Paused game and the menu
     don't count.
 - **Options** — labels, max distance, line width, and hiding lines behind walls.
-- **Colours** — pick the colour of each kind of shape.
-
-### Runs
-
-For speedrunners. The timers follow the speedrun leaderboard's rules (the same as the community LiveSplit
-autosplitter): loading screens don't count.
-
-**Speedrun**
-- **Speedrun mode** — turns every cheat off at once, removes the "Practice Tool Active" label and keeps cheats off
-  until you turn it off. Timers and the Runs buttons keep working.
-- **Start run** — pick a save slot, difficulty and mission, press Start run: the tool loads the slot and starts
-  the mission for you, from the title screen, the main menu or another mission.
-- **Restart run** — the same again, with the run time back to zero. **Reset time** — only the timers back to zero.
-
-**Timers** (shown on screen above the health bar; move them while the menu is open)
-- **Run time (LiveSplit)** — the whole run, without loading screens. On screen: **IGT**. Green while it runs,
-  blue when the run is over (Vergil is beaten in Mission 20).
-- **Mission time (LiveSplit)** — the current mission. On screen: **IL**.
-- **Mission time (game)** — the game's own mission timer. On screen: **GAME**.
-- **Run time with loads** — real time, loading screens included. On screen: **RTA**.
-- **Total play time** — the save's total play time. On screen: **TOTAL**.
-
-**Best times**
-- **Personal best** — your best full run (Mission 1 to the end). Next to IGT you see how far ahead (−, green) or
-  behind (+, red) of it you are; next to IL — the last mission's time (yellow = your best ever for that mission).
-- **Sum of best** — your best time of every mission added up.
-- Both are kept between game starts, and you can edit the time of each mission by hand.
-
-**Look** — a dark background behind the timers, and **Reset position** to put them back above the health bar.
+- **Colours** — what each colour means.
 
 ### Save states
 
@@ -206,6 +189,34 @@ Save the exact moment and go back to it as often as you like — like save state
 - Works with **DXVK** too (tested with DXVK 3.2.1).
 - Save states count as cheats ("Practice Tool Active", no achievements) and are off in Speedrun mode.
 
+### Runs
+
+For speedrunners. The timers follow the speedrun leaderboard's rules (the same as the community LiveSplit
+autosplitter): loading screens don't count.
+
+**Speedrun**
+- **Speedrun mode** — turns every cheat off at once, removes the "Practice Tool Active" label and keeps cheats off
+  until you turn it off. Timers and the Runs buttons keep working. The same switch is at the top of the menu.
+- **Start run** — pick a save slot, difficulty and mission, press Start run: the tool loads the slot and starts
+  the mission for you, from the title screen, the main menu or another mission.
+- **Restart run** — the same again, with the run time back to zero. **Reset time** — only the timers back to zero.
+
+**Timers** (shown on screen above the health bar; move them while the menu is open)
+- **Run time (LiveSplit)** — the whole run, without loading screens. On screen: **IGT**. Green while it runs,
+  blue when the run is over (Vergil is beaten in Mission 20).
+- **Mission time (LiveSplit)** — the current mission. On screen: **IL**.
+- **Mission time (game)** — the game's own mission timer. On screen: **GAME**.
+- **Run time with loads** — real time, loading screens included. On screen: **RTA**.
+- **Total play time** — the save's total play time. On screen: **TOTAL**.
+
+**Best times**
+- **Personal best** — your best full run (Mission 1 to the end). Next to IGT you see how far ahead (−, green) or
+  behind (+, red) of it you are; next to IL — the last mission's time (yellow = your best ever for that mission).
+- **Sum of best** — your best time of every mission added up.
+- Both are kept between game starts, and you can edit the time of each mission by hand.
+
+**Look** — a dark background behind the timers, and **Reset position** to put them back above the health bar.
+
 ### Unlocks
 
 - **Unlock All** — the whole game at 100%: all missions on all difficulties, secret missions, Mundus Keys, Lost
@@ -223,7 +234,7 @@ Works in the main menu after you pick your save slot. A backup of your save is m
 ### Hotkeys
 
 - **Open key bindings window** — one window with the keys of every feature from all tabs (Cheats, Practice,
-  Enemies, Visuals, Runs, Save states), in the same groups and order as in the tabs.
+  Enemies, Visuals, Save states, Runs), in the same groups and order as in the tabs.
   - Click a key box, then press a key (with Ctrl / Shift / Alt if you like) or a gamepad button combination.
     **Esc** cancels, **×** next to a key clears it. If a key is already used by another feature, it turns red.
   - Move the window by its title bar and drag its edges to make it bigger: it shows more columns when it is wide.
@@ -235,6 +246,7 @@ Works in the main menu after you pick your save slot. A backup of your save is m
 - **Menu key** — open and close the menu with any key or a gamepad button combination.
 - **Pause the game while the menu is open.**
 - **Disable hints** — hides the help text at the bottom of the menu.
+- **Interface colour** — **Red** or **Blue**, for the menu and the tool's windows. Changes at once.
 - **Game window** — **Fullscreen**, **Borderless** (a full-screen window: Alt+Tab is instant, LiveSplit or OBS can
   stay on top) or **Window** (move it and drag its edges). Picking one restarts the game at once by itself (a few
   seconds; progress since the last checkpoint is lost).

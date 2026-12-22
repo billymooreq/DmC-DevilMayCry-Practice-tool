@@ -22,6 +22,22 @@ std::vector<features::Feature*> CreateFeatures();  // registered by feature_list
 void OnFrame(const game::World& w);  // game thread, every frame: samples the input
 void Draw(bool menuOpen);            // render thread: the list on the game screen
 
+// The game's actions held now (after the game's key / pad mapping), for other modules. Game thread, in a mission.
+struct Buttons {
+  bool jump = false, shoot = false, evade1 = false, evade2 = false, melee = false, special = false, angel = false,
+       demon = false;
+  int dir = 5;  // numpad notation, 5 = neutral
+};
+bool ReadButtons(const game::World& w, Buttons& out);
+
+// What the player really presses for Evade 2 (Trick Up): the keyboard / mouse key bound in the game (virtual key, 0 =
+// none or the wheel) and the pad button (XINPUT mask; 0x10000 / 0x20000 = left / right trigger). Game thread.
+struct Bound {
+  int vk = 0;
+  unsigned pad = 0;
+};
+bool Evade2Keys(const game::World& w, Bound& out);
+
 struct Options {
   int style = 0;        // 0 Gamepad (Xbox buttons), 1 Keyboard (the keys bound in the game), 2 Text
   int frames = 0;       // 0 = 60 fps frames (1/60 s of game time), 1 = real frames (the game's drawn frames)

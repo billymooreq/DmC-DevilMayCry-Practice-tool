@@ -91,6 +91,12 @@ class Call {
 void NotifyFrame();
 unsigned FrameCount();  // presented frames so far (autorun fps measurement)
 void SetFrameCallback(void (*fn)());
+// The frame above comes from the picture (another thread): it can fall on the same step of the game twice and miss the
+// next one. This one runs exactly once per step of the game: on the first top-level ProcessEvent after the float at
+// `clock` (WorldInfo.TimeSeconds) has changed; dt = by how much. clock 0 = off. Set it on the game thread.
+void SetTick(uintptr_t clock, void (*fn)(float dt));
+// Runs before every top-level ProcessEvent on the game thread: very cheap work only, for a short time. Null = off.
+void SetEvery(void (*fn)());
 
 // Observer of every ProcessEvent call on the game thread (before the original runs; may edit parms).
 // Must be cheap: compare fn against a few cached UFunction pointers.

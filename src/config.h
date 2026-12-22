@@ -23,6 +23,7 @@ struct Config {
   bool ssAltBinds = false;
   bool pauseInMenu = true;  // the game stands still while the menu is open (in a mission)
   bool hideHints = false;   // "Disable hints": no description box at the bottom of the menu
+  int uiColour = 0;         // Settings > "Interface colour" (#35): index in ui::kThemes ("ui_colour": "red" / "blue")
   bool debugMenu = false;   // "Unlock the game's debug menu": Pause + Angel + Demon opens it (devtools.cpp)
   int windowMode = 0;       // Settings > GAME WINDOW: 0 fullscreen, 1 fullscreen window, 2 window (winmode::Mode);
                             // read at game start (window_mode.cpp, DllMain); picking one restarts the game

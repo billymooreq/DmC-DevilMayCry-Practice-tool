@@ -17,6 +17,8 @@
 #include "steam_guard.h"
 #include "inputdisp.h"
 #include "timers.h"
+#include "trick.h"
+#include "tricktiming.h"
 #include "ue3/engine.h"
 #include "version.h"
 #include "visuals.h"
@@ -194,6 +196,8 @@ void OnFrame() {
   damagelog::OnFrame();
   timers::OnFrame(w);
   inputdisp::OnFrame(w);
+  trick::OnFrame(w);
+  tricktiming::OnFrame(w);
   visuals::OnFrame(w);
   if (allowed) camera::OnFrame(w);
 

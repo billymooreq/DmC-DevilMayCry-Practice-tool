@@ -479,7 +479,7 @@ void Draw(bool menuOpen) {
     ImVec2 ms = ui::Measure(ui::F::Mono, mpx, mode.c_str());
     ui::Text(dl, ui::F::Mono, mpx, ImVec2(np.x + W - P(10) - ms.x, np.y + P(6) + (hpx - mpx) * 0.6f), kLogText, mode.c_str());
     float hy = np.y + P(6) + hpx * 1.2f + P(3);
-    dl->AddRectFilled(ImVec2(np.x, hy), ImVec2(np.x + W, hy + std::max(1.0f, std::round(P(2)))), ui::kAccent);
+    dl->AddRectFilled(ImVec2(np.x, hy), ImVec2(np.x + W, hy + std::max(1.0f, std::round(P(2)))), ui::Accent());
     ImGui::SetCursorScreenPos(ImVec2(np.x, hy + P(2)));
     // columns TIME | MOVE | DMG | HP (Moves: HITS | MOVE | TOTAL | PER HIT), a thin line between the columns. TIME, DMG
     // and HP are only as wide as what they hold (user: much narrower), MOVE gets the rest.

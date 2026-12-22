@@ -65,6 +65,9 @@ add_library(dinput8 SHARED
   src/popups.cpp
   src/timers.cpp
   src/inputdisp.cpp
+  src/trick.cpp
+  src/tricktiming.cpp
+  src/cuesound.cpp
   src/speedrun.cpp
   src/window_mode.cpp
   src/devtools.cpp

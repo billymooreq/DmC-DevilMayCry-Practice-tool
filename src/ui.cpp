@@ -285,7 +285,7 @@ void Group(const char* label) {
   g_group = label;
   ImVec2 p = ImGui::GetCursorScreenPos();
   float px = P(11);
-  Text(DL(), F::MonoBold, px, ImVec2(p.x + P(10), p.y + P(7)), kAccent, Upper(label).c_str(), px * 0.1f);
+  Text(DL(), F::MonoBold, px, ImVec2(p.x + P(10), p.y + P(7)), Heading(), Upper(label).c_str(), px * 0.1f);
   ImGui::Dummy(ImVec2(1, P(7) + px * 1.25f + P(2)));
 }
 
@@ -294,9 +294,9 @@ bool Plain(const char* id, const char* label, const std::string& right, ImU32 ri
   bool hov = r.hov && !o.locked;
   ImDrawList* dl = DL();
   if (hov)
-    dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), kAccent);
+    dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), Accent());
   else if (o.picked)
-    dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), kSelBg);
+    dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), SelBg());
   float px = P(13), padL = P(o.sub ? 34 : 18), padR = P(10);
   float y = TextY(r, px);
   F rf = o.picked ? F::MonoBold : F::Mono;
@@ -315,7 +315,7 @@ bool Toggle(const char* id, const char* label, bool on, const RowOpt& o) {
   Row r = BeginRow(id, 22);
   bool hov = r.hov && !o.locked;
   ImDrawList* dl = DL();
-  if (hov) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), kAccent);
+  if (hov) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), Accent());
   float px = P(13), padL = P(o.sub ? 34 : 18), padR = P(10);
   float y = TextY(r, px);
   std::string rt = o.locked ? o.lockText : on ? "[ON]" : "[off]";
@@ -352,7 +352,7 @@ bool Number(const char* id, const char* label, float* v, const NumSpec& n, bool 
   ImGuiIO& io = ImGui::GetIO();
   bool hov = r.hov && !o.locked;
   ImDrawList* dl = DL();
-  if (hov || (editing && !o.locked)) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), kAccent);
+  if (hov || (editing && !o.locked)) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), Accent());
   float px = P(13), padL = P(o.sub ? 34 : 18), padR = P(10);
   float y = TextY(r, px);
   float x1 = r.p.x + r.w - padR;
@@ -390,7 +390,7 @@ bool Number(const char* id, const char* label, float* v, const NumSpec& n, bool 
     float cy = r.p.y + r.h * 0.5f, t = std::max(1.0f, std::round(P(3)));
     float pct = n.max > n.min ? std::min(1.0f, std::max(0.0f, (*v - n.min) / (n.max - n.min))) : 0;
     dl->AddRectFilled(ImVec2(sl0.x, cy - t * 0.5f), ImVec2(sl1.x, cy + t * 0.5f), hov ? IM_COL32(0, 0, 0, 90) : kFieldBorder);
-    dl->AddRectFilled(ImVec2(sl0.x, cy - t * 0.5f), ImVec2(sl0.x + sliderW * pct, cy + t * 0.5f), hov ? kWhite : kAccent);
+    dl->AddRectFilled(ImVec2(sl0.x, cy - t * 0.5f), ImVec2(sl0.x + sliderW * pct, cy + t * 0.5f), hov ? kWhite : Accent());
     float tx = sl0.x + sliderW * pct;
     dl->AddRectFilled(ImVec2(tx - P(2.5f), cy - P(6.5f)), ImVec2(tx + P(2.5f), cy + P(6.5f)), kText);
     if (ImGui::IsItemActivated() && In(io.MouseClickedPos[0], sl0, sl1)) g_dragId = me;
@@ -470,7 +470,7 @@ int Drop(const char* id, const char* label, const std::vector<DropItem>& items, 
   bool open = ImGui::IsPopupOpen(pop, 0);
   bool hov = r.hov && !o.locked;
   ImDrawList* dl = DL();
-  if (hov) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), kAccent);
+  if (hov) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), Accent());
   float px = P(13), padL = P(o.sub ? 34 : 18), padR = P(10);
   float y = TextY(r, px);
   float x1 = r.p.x + r.w - padR;
@@ -487,7 +487,7 @@ int Drop(const char* id, const char* label, const std::vector<DropItem>& items, 
   // caret
   float cx = f1.x - P(10), cy = (f0.y + f1.y) * 0.5f, cs = P(3.5f);
   dl->AddTriangleFilled(ImVec2(cx - cs, cy - cs * 0.6f), ImVec2(cx + cs, cy - cs * 0.6f), ImVec2(cx, cy + cs * 0.8f),
-                        hov ? kWhite : kAccent);
+                        hov ? kWhite : Accent());
   if (r.hov && !o.desc.empty()) SetHint(o.desc);
   if (r.clicked && !o.locked && !items.empty()) ImGui::OpenPopup(pop);
   int picked = -1;
@@ -504,7 +504,7 @@ int Drop(const char* id, const char* label, const std::vector<DropItem>& items, 
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
   ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, std::max(3.0f, P(6)));
   ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(0x0D, 0x0D, 0x0F, 255));
-  ImGui::PushStyleColor(ImGuiCol_Border, kAccent);
+  ImGui::PushStyleColor(ImGuiCol_Border, Accent());
   if (ImGui::BeginPopup("##drop", ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize)) {
     ImDrawList* pd = ImGui::GetWindowDrawList();
     for (int i = 0; i < (int)items.size(); ++i) {
@@ -517,9 +517,9 @@ int Drop(const char* id, const char* label, const std::vector<DropItem>& items, 
       }
       bool h = ImGui::IsItemHovered();
       if (i == cur)
-        pd->AddRectFilled(p, ImVec2(p.x + iw, p.y + ih), kAccent);
+        pd->AddRectFilled(p, ImVec2(p.x + iw, p.y + ih), Accent());
       else if (h)
-        pd->AddRectFilled(p, ImVec2(p.x + iw, p.y + ih), kSelBg);
+        pd->AddRectFilled(p, ImVec2(p.x + iw, p.y + ih), SelBg());
       ImU32 c = i == cur || h ? kWhite : items[i].col ? items[i].col : kSoft;
       Text(pd, F::Mono, px, ImVec2(p.x + P(8), std::floor(p.y + (ih - px) * 0.5f)), c,
            Ellipsize(F::Mono, px, items[i].text, iw - P(16)).c_str());
@@ -540,7 +540,7 @@ int Modes(const char* id, const char* label, const std::vector<const char*>& mod
   Row r = BeginRow(id, 22);
   bool hov = r.hov && !o.locked;
   ImDrawList* dl = DL();
-  if (hov) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), kAccent);
+  if (hov) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), Accent());
   float px = P(13), padL = P(18), padR = P(10);
   float y = TextY(r, px);
   std::string rt = o.locked ? o.lockText : on ? "[ON]" : "[off]";
@@ -560,7 +560,7 @@ int Modes(const char* id, const char* label, const std::vector<const char*>& mod
     bool sel = i == cur;
     ImU32 c = o.locked ? kLocked : hov || sel ? kWhite : IM_COL32(0x9A, 0x9A, 0x9A, 255);
     if (sel) {
-      dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + P(9), by + P(9)), o.locked ? kLocked : hov ? kWhite : kAccent);
+      dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + P(9), by + P(9)), o.locked ? kLocked : hov ? kWhite : Accent());
       dl->AddRect(ImVec2(bx + P(1), by + P(1)), ImVec2(bx + P(8), by + P(8)), IM_COL32(10, 10, 10, 255), 0, 0,
                   std::max(1.0f, P(1.5f)));
     } else {
@@ -602,8 +602,8 @@ int Buttons(const char* id, const std::vector<Btn>& b, const Slots* slots, int* 
       bool h = ImGui::IsItemHovered();
       ImGui::PopID();
       bool sel = i == slots->picked, saved = (slots->saved >> i) & 1;
-      if (sel) dl->AddRectFilled(a, c, kSelBg);
-      dl->AddRect(a, c, sel ? kAccent : h ? kWhite : kFieldBorder, 0, 0, std::max(1.0f, std::round(P(1))));
+      if (sel) dl->AddRectFilled(a, c, SelBg());
+      dl->AddRect(a, c, sel ? Accent() : h ? kWhite : kFieldBorder, 0, 0, std::max(1.0f, std::round(P(1))));
       char num[8];
       snprintf(num, sizeof num, "%d", slots->first + i);
       F nf = sel ? F::MonoBold : F::Mono;
@@ -643,9 +643,9 @@ int Buttons(const char* id, const std::vector<Btn>& b, const Slots* slots, int* 
     bool dis = k.kind == BtnKind::Disabled;
     ImU32 bg = kBtnBg, br = kBtnBorder, tc = kText;
     if (dis) bg = IM_COL32(0x14, 0x14, 0x14, 255), br = IM_COL32(0x22, 0x22, 0x22, 255), tc = kLocked;
-    else if (k.kind == BtnKind::Big) bg = br = kAccent, tc = kWhite;
+    else if (k.kind == BtnKind::Big) bg = br = Accent(), tc = kWhite;
     else if (k.kind == BtnKind::Primary) tc = kWhite;  // user (#16): no red frame on buttons
-    if (h && !dis) bg = br = k.kind == BtnKind::Big ? IM_COL32(0xEE, 0x22, 0x28, 255) : kAccent, tc = kWhite;
+    if (h && !dis) bg = br = k.kind == BtnKind::Big ? AccentHi() : Accent(), tc = kWhite;
     dl->AddRectFilled(a, c, bg);
     dl->AddRect(a, c, br, 0, 0, std::max(1.0f, std::round(P(1))));
     F f = k.kind == BtnKind::Big ? F::MonoBold : F::Mono;
@@ -705,8 +705,8 @@ int ListRow(const char* id, const std::string& label, const std::string& right, 
     if (hit) res = (int)i;
   }
   bool hov = (r.hov || anyBtnHov) && !o.locked;
-  if (hov) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), kAccent);
-  else if (o.picked) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), kSelBg);
+  if (hov) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), Accent());
+  else if (o.picked) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), SelBg());
   float y = TextY(r, px);
   float rw = right.empty() ? 0 : Measure(F::Mono, px, right.c_str()).x;
   float rx = (btns.empty() ? r.p.x + r.w - padR : bx[0] - P(10)) - rw;
@@ -718,7 +718,7 @@ int ListRow(const char* id, const std::string& label, const std::string& right, 
     bool dis = btns[i].kind == BtnKind::Disabled;
     ImVec2 a(bx[i], r.p.y + (r.h - bh) * 0.5f), c(bx[i] + bw[i], a.y + bh);
     ImU32 bg = dis ? IM_COL32(0x14, 0x14, 0x14, 255) : bh_[i] ? kWhite : kBtnBg;
-    ImU32 tc = dis ? kLocked : bh_[i] ? kAccent : kText;
+    ImU32 tc = dis ? kLocked : bh_[i] ? Accent() : kText;
     dl->AddRectFilled(a, c, bg);
     dl->AddRect(a, c, dis ? IM_COL32(0x22, 0x22, 0x22, 255) : bh_[i] ? kWhite : kBtnBorder, 0, 0, std::max(1.0f, std::round(P(1))));
     Text(dl, F::Mono, sp, ImVec2(a.x + P(6), std::floor(a.y + (bh - sp) * 0.5f)), tc, btns[i].label.c_str());
@@ -743,7 +743,7 @@ bool TextField(const char* id, const char* label, char* buf, size_t size, const 
   float lines = multiline ? 3.0f : 1.0f;
   Row r = BeginRow("row", multiline ? 22 + 16 * (lines - 1) : 22, true);
   ImDrawList* dl = DL();
-  if (r.hov) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), kAccent);
+  if (r.hov) dl->AddRectFilled(r.p, ImVec2(r.p.x + r.w, r.p.y + r.h), Accent());
   float px = P(13), padL = P(18), padR = P(10);
   float x1 = r.p.x + r.w - padR;
   float labelW = std::max(P(150), Measure(F::Mono, px, label).x);
@@ -765,7 +765,7 @@ bool TextField(const char* id, const char* label, char* buf, size_t size, const 
     ch = ImGui::InputTextWithHint("##t", placeholder ? placeholder : "", buf, size);
   }
   if (ImGui::IsItemActive())
-    dl->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), kAccent, 0, 0, std::max(1.0f, std::round(P(1))));
+    dl->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), Accent(), 0, 0, std::max(1.0f, std::round(P(1))));
   if (ImGui::IsItemHovered() && !desc.empty()) SetHint(desc);
   ImGui::PopStyleColor(3);
   ImGui::PopStyleVar(2);
@@ -810,10 +810,10 @@ int KeyRow(const char* id, const char* label, const char* group, const std::stri
   ImVec2 ks = Measure(kf, sp, shown.c_str());
   float ky = TextY(r, sp);
   if (st != KeyState::None) {
-    ImU32 bc = st == KeyState::Waiting ? kAccent : st == KeyState::Conflict ? kErr : kText;
+    ImU32 bc = st == KeyState::Waiting ? Accent() : st == KeyState::Conflict ? kErr : kText;
     dl->AddRect(ImVec2(cKey, ky - P(2)), ImVec2(cKey + ks.x + P(12), ky + sp + P(2)), bc, 0, 0, std::max(1.0f, std::round(P(1))));
   }
-  ImU32 kc = st == KeyState::Waiting ? kToast : st == KeyState::Conflict ? kErr : st == KeyState::None ? kLocked : kWhite;
+  ImU32 kc = st == KeyState::Waiting ? MessageCol() : st == KeyState::Conflict ? kErr : st == KeyState::None ? kLocked : kWhite;
   Text(dl, kf, sp, ImVec2(cKey + (st == KeyState::None ? 0 : P(6)), ky), kc, shown.c_str());
   if (r.hov && !desc.empty()) SetHint(desc);
   // buttons (right)
@@ -827,8 +827,8 @@ int KeyRow(const char* id, const char* label, const char* group, const std::stri
     ImGui::SetCursorScreenPos(a);
     bool hit = ImGui::InvisibleButton(t, ImVec2(bw, bh));
     bool h = ImGui::IsItemHovered();
-    dl->AddRectFilled(a, c, h ? kAccent : kBtnBg);
-    dl->AddRect(a, c, h ? kAccent : kBtnBorder, 0, 0, std::max(1.0f, std::round(P(1))));
+    dl->AddRectFilled(a, c, h ? Accent() : kBtnBg);
+    dl->AddRect(a, c, h ? Accent() : kBtnBorder, 0, 0, std::max(1.0f, std::round(P(1))));
     Text(dl, F::Mono, sp, ImVec2(a.x + P(6), std::floor(a.y + (bh - sp) * 0.5f)), h ? kWhite : kText, t);
     if (h && !desc.empty()) SetHint(desc);
     if (hit) res = code;
@@ -842,13 +842,39 @@ int KeyRow(const char* id, const char* label, const char* group, const std::stri
   return res;
 }
 
+// "SPEEDRUN" + a small sliding switch; off = a grey field, on = green (readable next to any interface colour).
+constexpr float kPillPx = 11, kPillPad = 6, kPillGap = 6, kPillSwW = 18, kPillH = 16;
+float PillWidth(const char* label) {
+  return P(kPillPad) * 2 + Measure(F::MonoBold, P(kPillPx), label).x + P(kPillGap) + P(kPillSwW);
+}
+
+bool Pill(const char* id, const char* label, bool on, float x1, float cy, const std::string& desc) {
+  float w = PillWidth(label), h = P(kPillH), px = P(kPillPx);
+  ImVec2 a(std::floor(x1 - w), std::floor(cy - h * 0.5f)), b(a.x + w, a.y + h);
+  ImGui::SetCursorScreenPos(a);
+  bool hit = ImGui::InvisibleButton(id, ImVec2(w, h));
+  bool hov = ImGui::IsItemHovered();
+  ImDrawList* dl = DL();
+  float line = std::max(1.0f, std::round(P(1)));
+  dl->AddRectFilled(a, b, on ? (hov ? kOnHi : kOn) : hov ? Accent() : kFieldBg);
+  dl->AddRect(a, b, on ? (hov ? kWhite : kOn) : hov ? Accent() : kFieldBorder, 0, 0, line);
+  Text(dl, F::MonoBold, px, ImVec2(a.x + P(kPillPad), std::floor(cy - px * 0.5f)), on ? kOnText : hov ? kWhite : kSoft, label);
+  // the switch: a track with a knob at the right (on) or left (off)
+  ImVec2 ta(b.x - P(kPillPad) - P(kPillSwW), std::floor(cy - P(4))), tb(b.x - P(kPillPad), ta.y + P(8));
+  dl->AddRectFilled(ta, tb, on ? kOnText : hov ? IM_COL32(0, 0, 0, 110) : IM_COL32(0x33, 0x33, 0x33, 255));
+  float kw = P(8), kx = on ? tb.x - kw : ta.x;
+  dl->AddRectFilled(ImVec2(kx, ta.y - line), ImVec2(kx + kw, tb.y + line), on || hov ? kWhite : IM_COL32(0x9A, 0x9A, 0x9A, 255));
+  if (hov && !desc.empty()) SetHint(desc);
+  return hit;
+}
+
 void Section(const char* label) {
   ImVec2 p = ImGui::GetCursorScreenPos();
   float w = std::max(1.0f, ImGui::GetContentRegionAvail().x);
   float px = P(kSectionCss);
   Text(DL(), F::Title, px, ImVec2(p.x + P(10), p.y + P(7)), kWhite, Upper(label).c_str(), px * 0.12f);
   float ly = p.y + P(7) + px * 1.15f + P(2);
-  DL()->AddRectFilled(ImVec2(p.x + P(10), ly), ImVec2(p.x + w - P(10), ly + std::max(1.0f, std::round(P(2)))), kAccent);
+  DL()->AddRectFilled(ImVec2(p.x + P(10), ly), ImVec2(p.x + w - P(10), ly + std::max(1.0f, std::round(P(2)))), Accent());
   ImGui::Dummy(ImVec2(w, ly - p.y + P(2)));
 }
 
@@ -880,12 +906,12 @@ int KeyCell(const char* id, const char* label, const std::string& key, KeyState 
                               : Ellipsize(F::Mono, px, name, maxL);
   }
   Text(dl, F::Mono, px, ImVec2(r.p.x + padL, TextY(r, px)), kText, name.c_str());
-  ImU32 border = st == KeyState::Waiting ? kAccent : st == KeyState::Conflict ? kErr : bhov ? kAccent : kFieldBorder;
-  dl->AddRectFilled(ba, bb, bhov && st != KeyState::Waiting ? kSelBg : kFieldBg);
+  ImU32 border = st == KeyState::Waiting ? Accent() : st == KeyState::Conflict ? kErr : bhov ? Accent() : kFieldBorder;
+  dl->AddRectFilled(ba, bb, bhov && st != KeyState::Waiting ? SelBg() : kFieldBg);
   dl->AddRect(ba, bb, border, 0, 0, line);
   std::string kt = st == KeyState::Waiting ? "press\xE2\x80\xA6" : st == KeyState::None ? "\xE2\x80\x94" : key;
   F kf = st == KeyState::None ? F::Mono : F::MonoBold;
-  ImU32 kc = st == KeyState::Waiting ? kToast : st == KeyState::Conflict ? kErr : st == KeyState::None ? kLocked : kWhite;
+  ImU32 kc = st == KeyState::Waiting ? MessageCol() : st == KeyState::Conflict ? kErr : st == KeyState::None ? kLocked : kWhite;
   std::string shown = Ellipsize(kf, sp, kt, boxW - P(12));
   Text(dl, kf, sp, ImVec2(ba.x + P(6), std::floor(ba.y + (bh - sp) * 0.5f)), kc, shown.c_str());
   int res = hit ? 1 : 0;
@@ -896,8 +922,8 @@ int KeyCell(const char* id, const char* label, const std::string& key, KeyState 
     ImGui::SetCursorScreenPos(xa);
     bool xhit = ImGui::InvisibleButton("clear", ImVec2(xW, bh));
     bool xh = ImGui::IsItemHovered();
-    dl->AddRectFilled(xa, xb, xh ? kAccent : kBtnBg);
-    dl->AddRect(xa, xb, xh ? kAccent : kBtnBorder, 0, 0, line);
+    dl->AddRectFilled(xa, xb, xh ? Accent() : kBtnBg);
+    dl->AddRect(xa, xb, xh ? Accent() : kBtnBorder, 0, 0, line);
     ImVec2 xs = Measure(F::Mono, sp, "\xC3\x97");
     Text(dl, F::Mono, sp, ImVec2(xa.x + (xW - xs.x) * 0.5f, std::floor(xa.y + (bh - sp) * 0.5f)), xh ? kWhite : kText,
          "\xC3\x97");
@@ -999,7 +1025,7 @@ int SaveSlot(const char* id, const SaveSlotSpec& s) {
     ImVec2 a(bx, by + i * (bh + gap)), c(bx + bw, a.y + bh);
     ImU32 bg = kBtnBg, br = kBtnBorder, tc = k.kind == BtnKind::Primary ? kWhite : kText;
     if (dis) bg = IM_COL32(0x14, 0x14, 0x14, 255), br = IM_COL32(0x22, 0x22, 0x22, 255), tc = kLocked;
-    if (hov[i] && !dis) bg = br = kAccent, tc = kWhite;
+    if (hov[i] && !dis) bg = br = Accent(), tc = kWhite;
     dl->AddRectFilled(a, c, bg);
     dl->AddRect(a, c, br, 0, 0, line);
     ImVec2 ls = Measure(F::Mono, bpx, k.label.c_str());
@@ -1020,6 +1046,21 @@ int SaveSlot(const char* id, const SaveSlotSpec& s) {
 void Space(float css) { ImGui::Dummy(ImVec2(1, P(css))); }
 
 bool AnyPopupOpen() { return ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel); }
+
+// ------------------------------------------------------------------ interface colour (#35)
+static int g_theme = 0;
+int ThemeFromKey(const std::string& key) {
+  for (int i = 0; i < kThemeCount; ++i)
+    if (key == kThemes[i].key) return i;
+  return 0;
+}
+bool SetTheme(int index) {
+  if (index < 0 || index >= kThemeCount) index = 0;
+  if (index == g_theme) return false;
+  g_theme = index;
+  return true;
+}
+const Theme& CurTheme() { return kThemes[g_theme]; }
 
 void ApplyImGuiStyle(float s) {
   ImGuiStyle& st = ImGui::GetStyle();
@@ -1049,22 +1090,22 @@ void ApplyImGuiStyle(float s) {
   k[ImGuiCol_FrameBgActive] = c(IM_COL32(0x2A, 0x2A, 0x2A, 255));
   k[ImGuiCol_TitleBg] = k[ImGuiCol_TitleBgActive] = k[ImGuiCol_TitleBgCollapsed] = c(IM_COL32(8, 8, 10, 240));
   k[ImGuiCol_ScrollbarBg] = c(IM_COL32(0x11, 0x11, 0x11, 200));
-  k[ImGuiCol_ScrollbarGrab] = k[ImGuiCol_ScrollbarGrabHovered] = k[ImGuiCol_ScrollbarGrabActive] = c(kAccent);
-  k[ImGuiCol_CheckMark] = c(kAccent);
-  k[ImGuiCol_SliderGrab] = k[ImGuiCol_SliderGrabActive] = c(kAccent);
+  k[ImGuiCol_ScrollbarGrab] = k[ImGuiCol_ScrollbarGrabHovered] = k[ImGuiCol_ScrollbarGrabActive] = c(Accent());
+  k[ImGuiCol_CheckMark] = c(Accent());
+  k[ImGuiCol_SliderGrab] = k[ImGuiCol_SliderGrabActive] = c(Accent());
   k[ImGuiCol_Button] = c(kBtnBg);
-  k[ImGuiCol_ButtonHovered] = c(kAccent);
-  k[ImGuiCol_ButtonActive] = c(IM_COL32(0xA8, 0x10, 0x14, 255));
-  k[ImGuiCol_Header] = c(kSelBg);
-  k[ImGuiCol_HeaderHovered] = c(kAccent);
-  k[ImGuiCol_HeaderActive] = c(IM_COL32(0xA8, 0x10, 0x14, 255));
+  k[ImGuiCol_ButtonHovered] = c(Accent());
+  k[ImGuiCol_ButtonActive] = c(AccentDown());
+  k[ImGuiCol_Header] = c(SelBg());
+  k[ImGuiCol_HeaderHovered] = c(Accent());
+  k[ImGuiCol_HeaderActive] = c(AccentDown());
   k[ImGuiCol_Separator] = k[ImGuiCol_SeparatorHovered] = k[ImGuiCol_SeparatorActive] = c(IM_COL32(0x2A, 0x2A, 0x2A, 255));
-  k[ImGuiCol_ResizeGrip] = c(IM_COL32(0xD7, 0x14, 0x1A, 60));
-  k[ImGuiCol_ResizeGripHovered] = c(IM_COL32(0xD7, 0x14, 0x1A, 170));
-  k[ImGuiCol_ResizeGripActive] = c(kAccent);
-  k[ImGuiCol_TextSelectedBg] = c(IM_COL32(0xD7, 0x14, 0x1A, 110));
+  k[ImGuiCol_ResizeGrip] = c(WithAlpha(Accent(), 60));
+  k[ImGuiCol_ResizeGripHovered] = c(WithAlpha(Accent(), 170));
+  k[ImGuiCol_ResizeGripActive] = c(Accent());
+  k[ImGuiCol_TextSelectedBg] = c(WithAlpha(Accent(), 110));
   k[ImGuiCol_ModalWindowDimBg] = c(IM_COL32(0, 0, 0, 120));
-  k[ImGuiCol_NavCursor] = c(kAccent);
+  k[ImGuiCol_NavCursor] = c(Accent());
 }
 
 }  // namespace ui

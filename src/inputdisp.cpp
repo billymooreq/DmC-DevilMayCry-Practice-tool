@@ -125,6 +125,7 @@ struct Map {
 // Short names of the keys / pad buttons bound to each NTB button (the game's ini files), render thread reads.
 std::string g_keyName[kMaxNtb];
 std::string g_padName[kMaxNtb];
+int g_keyVk[kMaxNtb] = {};  // the same keys as virtual keys, game thread
 
 // ------------------------------------------------------------------ game's ini files (the player's rebinding)
 std::wstring IniDir() {
@@ -160,6 +161,31 @@ std::string ShortKey(const std::string& k) {
     return "Num" + r;
   }
   return k.size() > 6 ? k.substr(0, 6) : k;
+}
+
+// UE3 key name -> virtual key (0 = unknown, the mouse wheel).
+int KeyVk(const std::string& k) {
+  if (k.size() == 1 && k[0] >= 'A' && k[0] <= 'Z') return k[0];
+  if (k.size() == 1 && k[0] >= 'a' && k[0] <= 'z') return k[0] - 32;
+  if (k.size() >= 2 && k[0] == 'F' && k[1] >= '1' && k[1] <= '9') return VK_F1 + atoi(k.c_str() + 1) - 1;
+  static const char* const kDigits[] = {"Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"};
+  for (int i = 0; i < 10; ++i) {
+    if (k == kDigits[i]) return '0' + i;
+    if (k == std::string("NumPad") + kDigits[i]) return VK_NUMPAD0 + i;
+  }
+  static const std::pair<const char*, int> kVk[] = {
+      {"LeftMouseButton", VK_LBUTTON}, {"RightMouseButton", VK_RBUTTON}, {"MiddleMouseButton", VK_MBUTTON},
+      {"ThumbMouseButton", VK_XBUTTON1}, {"ThumbMouseButton2", VK_XBUTTON2}, {"SpaceBar", VK_SPACE},
+      {"LeftShift", VK_LSHIFT}, {"RightShift", VK_RSHIFT}, {"LeftControl", VK_LCONTROL}, {"RightControl", VK_RCONTROL},
+      {"LeftAlt", VK_LMENU}, {"RightAlt", VK_RMENU}, {"Escape", VK_ESCAPE}, {"BackSpace", VK_BACK}, {"Enter", VK_RETURN},
+      {"Tab", VK_TAB}, {"CapsLock", VK_CAPITAL}, {"Up", VK_UP}, {"Down", VK_DOWN}, {"Left", VK_LEFT}, {"Right", VK_RIGHT},
+      {"Tilde", VK_OEM_3}, {"Insert", VK_INSERT}, {"Delete", VK_DELETE}, {"PageUp", VK_PRIOR}, {"PageDown", VK_NEXT},
+      {"Home", VK_HOME}, {"End", VK_END}, {"Semicolon", VK_OEM_1}, {"Comma", VK_OEM_COMMA}, {"Period", VK_OEM_PERIOD},
+      {"Slash", VK_OEM_2}, {"Backslash", VK_OEM_5}, {"LeftBracket", VK_OEM_4}, {"RightBracket", VK_OEM_6},
+      {"Quote", VK_OEM_7}, {"Underscore", VK_OEM_MINUS}, {"Equals", VK_OEM_PLUS}};
+  for (const auto& n : kVk)
+    if (k == n.first) return n.second;
+  return 0;
 }
 
 // DirectInput button name of the game's gamepad config -> short label ("Left Shoulder" -> "LB").
@@ -198,6 +224,7 @@ void ReadIni(bool force) {
     std::wstring nm(g_enum[i].begin(), g_enum[i].end());
     GetPrivateProfileStringW(L"Keyboard mappings", nm.c_str(), L"", b, 128, kbd.c_str());
     keys[i] = b[0] ? ShortKey(Narrow(b)) : "";
+    g_keyVk[i] = b[0] ? KeyVk(Narrow(b)) : 0;
     for (const auto& d : kPadDefault)
       if (g_enum[i] == d.first) pads[i] = d.second;
     if (i < 16) {  // the pad's 16 buttons come first in both versions
@@ -446,6 +473,46 @@ std::vector<features::Feature*> CreateFeatures() {
           new DisplayAction("input_display_reset_position", "Reset input display position",
                             "Puts the input list back on the left of the screen. Drag it anywhere while the menu is open.",
                             [] { ResetPosition(); })};
+}
+
+bool ReadButtons(const game::World& w, Buttons& out) {
+  if (!g_enumReady) {
+    if (!LoadEnum()) return false;
+    ReadIni(true);
+  }
+  uintptr_t input = w.pc ? game::GetObj(w.pc, "PlayerInput") : 0;
+  if (!input || !ue3::IsA(input, "NTInput")) return false;
+  static uintptr_t mapFor = 0;
+  static int mapTick = 0;
+  if (input != mapFor || mapTick-- <= 0) {
+    mapFor = input;
+    mapTick = 300;
+    ReadMap(input);
+  }
+  Raw raw;
+  if (!ReadRaw(input, raw)) return false;
+  Row s = Sample(raw);
+  auto on = [&](Act a) { return (s.acts >> a & 1) != 0; };
+  out = {on(kJump), on(kShoot), on(kEvade1), on(kEvade2), on(kMelee), on(kSpecial), on(kAngel), on(kDemon), s.dir};
+  return true;
+}
+
+bool Evade2Keys(const game::World& w, Bound& out) {
+  Buttons b;
+  if (!ReadButtons(w, b)) return false;
+  ReadIni(false);
+  int n = g_map.btn[kEvade2][0];
+  if (!Valid(n)) return false;
+  static const std::pair<const char*, unsigned> kPad[] = {
+      {"A", 0x1000}, {"B", 0x2000}, {"X", 0x4000}, {"Y", 0x8000}, {"LB", 0x100}, {"RB", 0x200}, {"L3", 0x40}, {"R3", 0x80},
+      {"Back", 0x20}, {"Start", 0x10}, {"D\xE2\x86\x91", 1}, {"D\xE2\x86\x93", 2}, {"D\xE2\x86\x90", 4},
+      {"D\xE2\x86\x92", 8}, {"LT", 0x10000}, {"RT", 0x20000}};
+  out = {};
+  out.vk = g_keyVk[n];
+  std::lock_guard<std::mutex> lk(g_mu);
+  for (const auto& p : kPad)
+    if (g_padName[n] == p.first) out.pad = p.second;
+  return true;
 }
 
 void OnFrame(const game::World& w) {

@@ -50,6 +50,8 @@ Results go to `test_result.txt`.
 | `src/timers.*`, `src/speedrun.*` | Runs tab: LiveSplit-rule timers, Speedrun mode, Start / Restart run, PB and sum of best |
 | `src/window_mode.*` | Fullscreen / Borderless / Window and the game restart |
 | `src/inputdisp.*` | Input display |
+| `src/tricktiming.*`, `src/cuesound.*` | Super jump timing (Vergil) and its sounds |
+| `src/trick.*` | test stand for it (only used by test scripts) |
 | `src/savestate*` | Save states tab: memory snapshots, slot store (packing), the F5-F9 keys |
 | `src/ue3/` | UE3 reflection (GNames, GObjects, layouts), ProcessEvent hook and calls, Dev dumps |
 | `src/features.*`, `src/feature_list.cpp`, `src/hotkeys.*` | feature registry, Cheats features, binds and presets |

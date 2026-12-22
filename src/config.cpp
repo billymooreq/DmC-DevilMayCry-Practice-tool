@@ -16,6 +16,8 @@
 #include "speedrun.h"
 #include "window_mode.h"
 #include "inputdisp.h"
+#include "tricktiming.h"
+#include "ui.h"
 #include "timers.h"
 #include "visuals.h"
 
@@ -49,6 +51,7 @@ bool LoadConfig() {
     c.saveStates = j.value("savestates", j.value("dev_savestates", c.saveStates));  // #29: dev_savestates up to #28
     c.pauseInMenu = j.value("pause_in_menu", c.pauseInMenu);
     c.hideHints = j.value("hide_hints", c.hideHints);
+    c.uiColour = ui::ThemeFromKey(j.value("ui_colour", std::string(ui::kThemes[0].key)));
     c.debugMenu = j.value("debug_menu", c.debugMenu);
     c.windowMode = std::max(0, winmode::ModeFromKey(j.value("window_mode", std::string("fullscreen")).c_str()));
     c.savesListRows = std::min(40.0f, std::max(2.0f, j.value("saves_list_rows", 6.0f)));
@@ -102,6 +105,7 @@ bool LoadConfig() {
     if (j.contains("visuals")) visuals::LoadJson(j["visuals"]);
     if (j.contains("timers")) timers::LoadJson(j["timers"]);
     if (j.contains("input_display")) inputdisp::LoadJson(j["input_display"]);
+    if (j.contains("trick_timing")) tricktiming::LoadJson(j["trick_timing"]);
     if (j.contains("speedrun")) speedrun::LoadJson(j["speedrun"]);
     LOG("config: loaded (menu_key=%s render=%s d3d9=%d wndproc=%d dinput=%d xinput=%d cursor=%d presets=%zu)",
         hotkeys::Text(c.menuKey).c_str(), c.renderHook.c_str(), c.hookD3D9, c.hookWndProc, c.hookDInput, c.hookXInput, c.hookCursor,
@@ -128,6 +132,7 @@ bool SaveConfig() {
   j["label_loading_only"] = c.labelLoadingOnly;
   j["pause_in_menu"] = c.pauseInMenu;
   j["hide_hints"] = c.hideHints;
+  j["ui_colour"] = ui::kThemes[c.uiColour].key;
   j["debug_menu"] = c.debugMenu;
   j["window_mode"] = winmode::ModeKey(c.windowMode);
   j["saves_list_rows"] = c.savesListRows;
@@ -147,6 +152,7 @@ bool SaveConfig() {
   j["visuals"] = visuals::SaveJson();
   j["timers"] = timers::SaveJson();
   j["input_display"] = inputdisp::SaveJson();
+  j["trick_timing"] = tricktiming::SaveJson();
   j["speedrun"] = speedrun::SaveJson();
   std::ofstream f(ConfigPath(), std::ios::trunc);
   if (!f) {

@@ -44,6 +44,7 @@
 #include "version.h"
 #include "speedrun.h"
 #include "inputdisp.h"
+#include "tricktiming.h"
 #include "timers.h"
 #include "visuals.h"
 #include "window_mode.h"
@@ -63,7 +64,7 @@ using ui::RowOpt;
 constexpr float kOverlayX = 0.148f, kOverlayY = 0.910f, kOverlayScale = 0.83f, kOverlayBasePx = 30.0f;
 constexpr float kBaseW = 560.0f, kBaseH = 600.0f;  // menu window at the default zoom, css px (x kBoost at 1080p)
 constexpr const char* kGitHub = "https://github.com/billymooreq/DmC-DevilMayCry-Practice-tool";
-const char* const kTabs[] = {"Cheats", "Practice", "Enemies", "Visuals", "Runs", "Save states", "Unlocks", "Saves",
+const char* const kTabs[] = {"Cheats", "Practice", "Enemies", "Visuals", "Save states", "Runs", "Unlocks", "Saves",
                              "Hotkeys", "Settings", "Dev"};
 constexpr int kTabCount = (int)(sizeof kTabs / sizeof kTabs[0]);  // the last one (Dev) only with "Show Dev tab"
 
@@ -251,7 +252,15 @@ std::string FeatDesc(const features::Feature* f, const features::View& v, const 
 }
 
 constexpr const char* kSpeedrunLock = "[Speedrun mode]";
-const char* kSpeedrunWhy = "off in Speedrun mode (Runs tab: turn Speedrun mode off)";
+const char* kSpeedrunWhy = "off in Speedrun mode (turn SPEEDRUN off at the top of the menu)";
+// Speedrun mode: the SPEEDRUN switch in the header (#35) and the row on the Runs tab are the same switch.
+const char* kSpeedrunHelp =
+    "Turn it on before you record a run for the leaderboard. All cheats turn off and stay locked, and "
+    "\"Practice Tool Active\" goes away. Turn it off to use cheats again. Timers always work.";
+void SwitchSpeedrun() {
+  if (features::SpeedrunMode()) speedrun::Leave();
+  else speedrun::GoLegit();
+}
 
 RowOpt FeatOpt(const features::Feature* f, const features::View& v, bool sub = false, const char* desc = nullptr) {
   RowOpt o;
@@ -260,7 +269,7 @@ RowOpt FeatOpt(const features::Feature* f, const features::View& v, bool sub = f
   if (features::SpeedrunMode() && features::IsCheat(f)) {
     o.locked = true;
     o.lockText = kSpeedrunLock;
-    o.desc += "\nOff in Speedrun mode: turn it off on the Runs tab to use this.";
+    o.desc += "\nOff in Speedrun mode: turn SPEEDRUN off at the top of the menu to use this.";
   } else if (features::Feature* w = features::LockedBy(f->id)) {
     o.locked = true;
     o.lockText = std::string("[") + w->name + " has priority]";
@@ -349,6 +358,56 @@ void RunAction(const char* id, const Btn& b) {
 }
 
 // ------------------------------------------------------------------ Cheats tab
+// TRICK TIMING (#34, Visuals tab): Vergil's super jump. Grey with "[Vergil only]" while somebody else is played.
+void TrickTimingGroup() {
+  ui::Group("Trick timing");
+  const char* id = "trick_timing";
+  Seen(id);
+  features::Feature* f = features::Find(id);
+  if (!f) return;
+  features::View v = features::Get(id);
+  auto opt = [&](bool sub, const char* desc = nullptr) {
+    RowOpt o = FeatOpt(f, v, sub, desc);
+    if (!o.locked && tricktiming::NotVergil()) {
+      o.locked = true;
+      o.lockText = "[Vergil only]";
+      if (!sub) o.desc += "\nPlay Vergil's Downfall to use this.";
+    }
+    return o;
+  };
+  if (ui::Toggle(id, f->name, v.on, opt(false))) features::ToggleManual(id);
+  tricktiming::Options o = tricktiming::GetOptions();
+  bool ch = false;
+  ui::NumSpec n;
+  n.min = 0.5f, n.max = 2.0f, n.step = 0.1f, n.def = 1.0f, n.hardMax = 2.0f, n.unit = "\xC3\x97";
+  ch |= ui::Number("ttsize", "Size", &o.size, n, std::fabs(o.size - 1.0f) > 1e-3f, opt(true, "Size of the timing bar."));
+  auto percent = [&](const char* rid, const char* label, float* v, float min, float def, const char* desc) {
+    float p = std::round(*v * 100.0f);
+    ui::NumSpec s;
+    s.min = min, s.max = 100, s.step = 10, s.def = def, s.hardMax = 100, s.integer = true, s.unit = "%";
+    if (ui::Number(rid, label, &p, s, std::fabs(p - def) > 0.5f, opt(true, desc))) *v = p / 100.0f, ch = true;
+  };
+  percent("ttwidth", "Width", &o.width, 30, 60, "How much of the screen the bar takes. 100% = all across the screen.");
+  percent("ttsound", "Sound", &o.sound, 0, 50,
+          "Volume. A beep on each green window, with two quiet ticks counting to the second one: press Trick Up on the "
+          "last beep. 0% = no sound.");
+  if (ui::Toggle("ttexact", "Green always counts", o.exact,
+                 opt(true, "Helps you: a press in the green is always a super jump. Off = like the normal game: it "
+                           "sometimes misses by a frame even when you press in the green.")))
+    o.exact = !o.exact, ch = true;
+  n = {};
+  n.min = 5, n.max = 20, n.step = 1, n.def = 10, n.hardMax = 20, n.integer = true;
+  float hist = (float)o.history;
+  if (ui::Number("tthist", "History", &hist, n, o.history != 10, opt(true, "How many of the last tries are shown and counted in the percent.")))
+    o.history = (int)std::lround(hist), ch = true;
+  percent("ttbg", "Background", &o.bg, 0, 60, "A dark box behind the bar: 0% = none, 100% = black.");
+  if (ch) tricktiming::SetOptions(o);
+  std::vector<Btn> b = {ActionBtn("trick_timing_clear", "Clear"), ActionBtn("trick_timing_reset_position", "Reset position")};
+  int c = ui::Buttons("ttbtn", b);
+  if (c == 0) tricktiming::Clear();
+  else if (c == 1) tricktiming::ResetPosition();
+}
+
 void TabCheats() {
   ui::Group("Player");
   FeatToggle("inf_hp");
@@ -1091,6 +1150,7 @@ void TabVisuals() {
   FeatToggle("vis_invisible_walls");
   FeatOption("vis_invisible_walls", 0);
 
+  TrickTimingGroup();   // user, #34: here and not in Cheats; #35: right above Input display
   InputDisplayGroup();  // #24: above Options / Colours (those two are about the shapes above)
 
   ui::Group("Options");
@@ -1172,14 +1232,15 @@ const std::vector<BindSection>& BindLayout() {
         {"Attacks", {"vis_hitboxes", "vis_area_damage", "vis_hit_markers", "vis_level_hazards"}},
         {"Triggers", {"vis_cutscene_triggers", "vis_arena_triggers", "vis_loading_zones", "vis_other_triggers"}},
         {"Walls", {"vis_invisible_walls"}},
+        {"Trick timing", {"trick_timing", "trick_timing_clear", "trick_timing_reset_position"}},
         {"Input display", {"input_display", "input_display_clear", "input_display_reset_position"}}}},
+      {"Save states",  // #29: per slot, load (F5..) then save (Alt+F5.., #30)
+       {{"Slots", {"ss_load_1", "ss_save_1", "ss_load_2", "ss_save_2", "ss_load_3", "ss_save_3", "ss_load_4",
+                   "ss_save_4", "ss_load_5", "ss_save_5"}}}},
       {"Runs",
        {{"Speedrun", {"speedrun_mode", "speedrun_start", "speedrun_reset", "timer_reset"}},
         {"Timers", {"timer_run_ls", "timer_mission_ls", "timer_mission_igt", "timer_run_rta", "timer_total_igt"}},
         {"Look", {"timer_reset_position"}}}},
-      {"Save states",  // #29: per slot, load (F5..) then save (Alt+F5.., #30)
-       {{"Slots", {"ss_load_1", "ss_save_1", "ss_load_2", "ss_save_2", "ss_load_3", "ss_save_3", "ss_load_4",
-                   "ss_save_4", "ss_load_5", "ss_save_5"}}}},
   };
   return k;
 }
@@ -1311,7 +1372,7 @@ void BindsHeader(const ImVec2& wp, float W) {
   ImGui::SetCursorScreenPos(x0);
   bool close = ImGui::InvisibleButton("##bclose", ImVec2(P(22), P(22)));
   bool xh = ImGui::IsItemHovered();
-  if (xh) dl->AddRectFilled(x0, ImVec2(x0.x + P(22), x0.y + P(22)), ui::kAccent);
+  if (xh) dl->AddRectFilled(x0, ImVec2(x0.x + P(22), x0.y + P(22)), ui::Accent());
   float xpx = P(14);
   ImVec2 xs = ui::Measure(ui::F::Mono, xpx, "\xC3\x97");
   ui::Text(dl, ui::F::Mono, xpx, ImVec2(x0.x + (P(22) - xs.x) * 0.5f, x0.y + (P(22) - xpx) * 0.5f),
@@ -1324,7 +1385,7 @@ void BindsHeader(const ImVec2& wp, float W) {
     LOG("menu: key bindings window closed (x)");
   }
   float ly = wp.y + h;
-  dl->AddRectFilled(ImVec2(wp.x, ly), ImVec2(wp.x + W, ly + std::max(1.0f, std::round(P(2)))), ui::kAccent);
+  dl->AddRectFilled(ImVec2(wp.x, ly), ImVec2(wp.x + W, ly + std::max(1.0f, std::round(P(2)))), ui::Accent());
   ImGui::SetCursorScreenPos(ImVec2(wp.x, ly + std::max(1.0f, std::round(P(2)))));
 }
 
@@ -1620,18 +1681,13 @@ void SpeedrunGroup() {
     slots::Refresh();
     first = false;
   }
-  const bool mode = features::SpeedrunMode();
   const bool busy = speedrun::Busy();
   ui::Group("Speedrun");
   {
     RowOpt o;
-    o.desc = "Turn it on before you record a run for the leaderboard. All cheats turn off and stay locked, and "
-             "\"Practice Tool Active\" goes away. Turn it off to use cheats again. Timers always work.";
+    o.desc = kSpeedrunHelp;
     Seen("speedrun_mode");
-    if (ui::Toggle("srmode", "Speedrun mode", mode, o)) {
-      if (mode) speedrun::Leave();
-      else speedrun::GoLegit();
-    }
+    if (ui::Toggle("srmode", "Speedrun mode", features::SpeedrunMode(), o)) SwitchSpeedrun();
   }
   speedrun::Pick pk = speedrun::GetPick();
   bool changed = false;
@@ -2133,6 +2189,18 @@ void TabSettings() {
   }
   o.desc = "Hides the box at the bottom of the menu that explains each line.";
   if (ui::Toggle("nohints", "Disable hints", g_cfg.hideHints, o)) g_cfg.hideHints = !g_cfg.hideHints, MarkConfigDirty();
+  {
+    std::vector<ui::DropItem> items;
+    for (const ui::Theme& t : ui::kThemes) items.push_back({t.name});
+    RowOpt co;
+    co.desc = "The colour of this menu and the tool's windows. Changes at once.";
+    int r = ui::Drop("uicolour", "Interface colour", items, g_cfg.uiColour, co);
+    if (r >= 0 && r != g_cfg.uiColour) {
+      g_cfg.uiColour = r;
+      MarkConfigDirty();
+      LOG("menu: interface colour %s", ui::kThemes[r].key);
+    }
+  }
   {
     std::vector<Btn> b(1);
     b[0].label = "Reset window size and position";
@@ -2780,7 +2848,7 @@ void DrawEnemyHp() {
     dl->AddRectFilled(ImVec2(bar0.x - 1, bar0.y - 1), ImVec2(bar1.x + 1, bar1.y + 1), IM_COL32(0, 0, 0, 255));
     dl->AddRectFilled(bar0, bar1, IM_COL32(0, 0, 0, 205));
     if (f > 0)
-      dl->AddRectFilled(bar0, ImVec2(bar0.x + barW * f, bar1.y), f < 0.25f ? ui::kAccent : IM_COL32(0xF2, 0xF0, 0xED, 255));
+      dl->AddRectFilled(bar0, ImVec2(bar0.x + barW * f, bar1.y), f < 0.25f ? ui::kLowHp : IM_COL32(0xF2, 0xF0, 0xED, 255));
   }
 }
 
@@ -2796,23 +2864,13 @@ void Header(const ImVec2& wp, float W, std::string& tab) {
   float vpx = P(10);
   std::string ver = std::string("v") + kToolVersion;
   ui::Text(dl, ui::F::Mono, vpx, ImVec2(wp.x + P(10) + tw + P(8), wp.y + (h - vpx) * 0.5f + P(1)), ui::kOff, ver.c_str());
-  if (features::SpeedrunMode()) {  // a green SPEEDRUN tag instead of "Practice Tool Active"
-    float sx = wp.x + P(10) + tw + P(8) + ui::Measure(ui::F::Mono, vpx, ver.c_str()).x + P(10);
-    float spx = P(11);
-    ImVec2 ts = ui::Measure(ui::F::MonoBold, spx, "SPEEDRUN");
-    ImVec2 a(sx, wp.y + (h - ts.y) * 0.5f - P(2)), b(sx + ts.x + P(10), wp.y + (h + ts.y) * 0.5f + P(2));
-    dl->AddRectFilled(a, b, IM_COL32(0x2F, 0xB8, 0x5F, 255));
-    ui::Text(dl, ui::F::MonoBold, spx, ImVec2(sx + P(5), a.y + P(2)), IM_COL32(0x06, 0x16, 0x0C, 255), "SPEEDRUN");
-    if (ImGui::IsMouseHoveringRect(a, b))
-      ui::SetHint("Speedrun mode: every cheat is off and locked, no \"Practice Tool Active\". Runs tab: turn it "
-                  "off.");
-  }
-  // close (x) at the right end, the game version before it
+  float leftEnd = wp.x + P(10) + tw + P(8) + ui::Measure(ui::F::Mono, vpx, ver.c_str()).x;
+  // from the right end: close (x), the game version, the SPEEDRUN switch (#35)
   ImVec2 x0(wp.x + W - P(4) - P(22), wp.y + P(1));
   ImGui::SetCursorScreenPos(x0);
   bool close = ImGui::InvisibleButton("##close", ImVec2(P(22), P(22)));
   bool xh = ImGui::IsItemHovered();
-  if (xh) dl->AddRectFilled(x0, ImVec2(x0.x + P(22), x0.y + P(22)), ui::kAccent);
+  if (xh) dl->AddRectFilled(x0, ImVec2(x0.x + P(22), x0.y + P(22)), ui::Accent());
   float xpx = P(14);
   ImVec2 xs = ui::Measure(ui::F::Mono, xpx, "\xC3\x97");
   ui::Text(dl, ui::F::Mono, xpx, ImVec2(x0.x + (P(22) - xs.x) * 0.5f, x0.y + (P(22) - xpx) * 0.5f),
@@ -2824,6 +2882,12 @@ void Header(const ImVec2& wp, float W, std::string& tab) {
   }
   ImU32 gc;
   std::string gv = GameVersionText(&gc);
+  {  // the switch always fits: a long version text ("... undetected (still can use tool)") gives way
+    float room = x0.x - P(6) - P(12) - P(12) - ui::PillWidth("SPEEDRUN") - P(12) - leftEnd;
+    size_t br = gv.find(" (");
+    if (br != std::string::npos && ui::Measure(ui::F::Mono, vpx, gv.c_str()).x > room) gv.resize(br);
+    gv = ui::Ellipsize(ui::F::Mono, vpx, gv, std::max(room, P(20)));
+  }
   ImVec2 gs = ui::Measure(ui::F::Mono, vpx, gv.c_str());
   float gx = x0.x - P(6) - gs.x;
   float gy = wp.y + (h - vpx) * 0.5f + P(1);
@@ -2833,6 +2897,9 @@ void Header(const ImVec2& wp, float W, std::string& tab) {
     ui::SetHint(GameVersionKnown() ? "The tool knows your game version: everything is made for it."
                                    : "The tool does not know your game version. Nothing is locked, but some things may "
                                      "not work: Settings > Compatibility report helps us add it.");
+  if (ui::Pill("##speedrun", "SPEEDRUN", features::SpeedrunMode(), gx - P(12) - P(12), wp.y + h * 0.5f + P(1),
+               std::string(features::SpeedrunMode() ? "Speedrun mode is ON. " : "Speedrun mode is off. ") + kSpeedrunHelp))
+    SwitchSpeedrun();
 
   // tabs
   float ty = wp.y + h + P(4), tabH = P(4) * 2 + tpx * 1.2f;
@@ -2856,7 +2923,7 @@ void Header(const ImVec2& wp, float W, std::string& tab) {
     bool hv = ImGui::IsItemHovered();
     ImGui::PopID();
     bool on = tab == kTabs[i];
-    if (on) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + tabH), ui::kAccent);
+    if (on) dl->AddRectFilled(a, ImVec2(a.x + w, a.y + tabH), ui::Accent());
     ui::Text(dl, ui::F::Title, tpx, ImVec2(a.x + pad * 0.5f, a.y + P(4)), on || hv ? ui::kWhite : ui::kTabIdle, t.c_str(), sp);
     if (hit && !on) {
       tab = kTabs[i];
@@ -2867,7 +2934,7 @@ void Header(const ImVec2& wp, float W, std::string& tab) {
     x += w;
   }
   float ly = ty + tabH;
-  dl->AddRectFilled(ImVec2(wp.x, ly), ImVec2(wp.x + W, ly + std::max(1.0f, std::round(P(2)))), ui::kAccent);
+  dl->AddRectFilled(ImVec2(wp.x, ly), ImVec2(wp.x + W, ly + std::max(1.0f, std::round(P(2)))), ui::Accent());
 
   // status: where the player is | the last message (fades after 5 s)
   float sy = ly + P(2), spx = P(11);
@@ -2905,7 +2972,7 @@ void Header(const ImVec2& wp, float W, std::string& tab) {
   tw2 = std::min(tw2, maxToast);
   ui::Text(dl, ui::F::Mono, spx, ImVec2(wp.x + P(10), sy + P(3)), IM_COL32(0x9A, 0x9A, 0x9A, 255),
            ui::Ellipsize(ui::F::Mono, spx, left, W - P(30) - tw2).c_str());
-  if (!ts.empty()) ui::Text(dl, ui::F::Mono, spx, ImVec2(wp.x + W - P(10) - tw2, sy + P(3)), ui::kToast, ts.c_str());
+  if (!ts.empty()) ui::Text(dl, ui::F::Mono, spx, ImVec2(wp.x + W - P(10) - tw2, sy + P(3)), ui::MessageCol(), ts.c_str());
   dl->AddRectFilled(ImVec2(wp.x, sy + sh), ImVec2(wp.x + W, sy + sh + std::max(1.0f, std::round(P(1)))),
                     IM_COL32(0x22, 0x22, 0x22, 255));
   ImGui::SetCursorScreenPos(ImVec2(wp.x, sy + sh + std::max(1.0f, std::round(P(1)))));
@@ -3137,7 +3204,7 @@ void Draw() {
   float w = g_winW > 0 ? g_winW : (g_cfg.winW > 0 ? g_cfg.winW * ds.x : kBaseW * base);
   float zoom = std::min(2.0f, std::max(0.6f, w / (kBaseW * base)));
   ui::SetScales(ss, base * zoom);
-  if (std::fabs(g_styleFor - ui::S()) > 0.01f) {
+  if (ui::SetTheme(g_cfg.uiColour) || std::fabs(g_styleFor - ui::S()) > 0.01f) {
     g_styleFor = ui::S();
     ui::ApplyImGuiStyle(ui::S());
   }
@@ -3150,6 +3217,7 @@ void Draw() {
   damagelog::Draw(state::menuOpen);
   timers::Draw(state::menuOpen);
   inputdisp::Draw(state::menuOpen);
+  tricktiming::Draw(state::menuOpen);
   if (state::menuOpen) Window();
   else DrawNotice();  // #29 (with the menu open the status line shows the same text)
   if (state::menuOpen && g_cfg.bindsOpen) BindsWindow();  // closes with the menu, opens again with it

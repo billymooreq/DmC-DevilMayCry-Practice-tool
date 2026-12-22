@@ -20,6 +20,8 @@
 #include "inputdisp.h"
 #include "savestate.h"
 #include "timers.h"
+#include "trick.h"
+#include "tricktiming.h"
 #include "d3d9_hook.h"
 #include "features.h"
 #include "hotkeys.h"
@@ -646,6 +648,25 @@ void Exec(const std::vector<std::string>& cmds) {
       for (size_t i = 0; i < steps.size(); ++i)
         LOG("autorun: inseq step %zu '%s' held %.2f ms = %.2f frames of 1/60 s", i, steps[i].text.c_str(),
             (at[i + 1] - at[i]) * 1000.0, (at[i + 1] - at[i]) * 60.0);
+    } else if (cmd == "vtry") {  // vtry f|ms J@0:6 S@12:3 R@20:3: one super jump attempt on exact frames (#34)
+      LOG("autorun: vtry %s => %s", arg.c_str(), trick::Try(arg).c_str());
+    } else if (cmd == "tricktiming") {  // tricktiming [clear | set <key> <v>]: the TRICK TIMING panel's state and tries (#34)
+      std::vector<std::string> a = Words(arg);
+      if (arg == "clear") tricktiming::Clear();
+      if (a.size() == 3 && a[0] == "set") {  // tricktiming set width|sound|size|exact <v>
+        tricktiming::Options o = tricktiming::GetOptions();
+        if (a[1] == "exact") o.exact = atoi(a[2].c_str()) != 0;
+        else (a[1] == "width" ? o.width : a[1] == "sound" ? o.sound : o.size) = (float)atof(a[2].c_str());
+        tricktiming::SetOptions(o);
+      }
+      for (const std::string& x : tricktiming::DebugLines()) LOG("autorun: tricktiming %s", x.c_str());
+    } else if (cmd == "vsnap") {  // vsnap <frame> <name>: a screenshot at that frame of the next vtry
+      if (size_t sp = arg.find(' '); sp != std::string::npos) trick::SnapAt(atoi(arg.c_str()), arg.substr(sp + 1));
+    } else if (cmd == "vset") {  // vset pad|kbd|trace|notrace|phase|nophase|jitter <us>
+      if (arg == "pad" || arg == "kbd") trick::SetPad(arg == "pad");
+      else if (arg == "phase" || arg == "nophase") trick::SetPhase(arg == "phase");
+      else if (arg.rfind("jitter ", 0) == 0) trick::SetJitter(atoi(arg.c_str() + 7));
+      else trick::SetTrace(arg == "trace");
     } else if (cmd == "inputdisp") {  // inputdisp [rows N | probe <s> | set <key> <v> | clear] (#23)
       std::vector<std::string> a = Words(arg);
       if (!a.empty() && a[0] == "probe") {
@@ -866,7 +887,7 @@ void Exec(const std::vector<std::string>& cmds) {
       else menu::PlaceBindsWindow(0, 0, 0, 0);
     } else if (cmd == "bindlayout") {  // bindlayout: KEY BINDINGS order against the rows of the tabs (draw them first)
       menu::CheckBindsLayout();
-    } else if (cmd == "ui_set") {  // ui_set pause|hints|hidelog|dev|unknown|labelload 0|1: menu settings for tests
+    } else if (cmd == "ui_set") {  // ui_set pause|hints|hidelog|dev|unknown|labelload|blue 0|1: menu settings for tests
       std::vector<std::string> a = Words(arg);
       if (a.size() >= 2) {
         bool on = atoi(a[1].c_str()) != 0;
@@ -876,6 +897,7 @@ void Exec(const std::vector<std::string>& cmds) {
         else if (a[0] == "dev") g_cfg.showDevTab = on;
         else if (a[0] == "debugmenu") devtools::SetDebugMenu(on);
         else if (a[0] == "unknown") SetPretendUnknown(on);
+        else if (a[0] == "blue") g_cfg.uiColour = on ? 1 : 0, MarkConfigDirty();  // #35: Interface colour
         else if (a[0] == "labelload") g_cfg.labelLoadingOnly = on;  // #30: label only on loading screens
         LOG("autorun: ui_set %s %d", a[0].c_str(), on);
       }

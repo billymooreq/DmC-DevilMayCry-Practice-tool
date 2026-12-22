@@ -8,21 +8,54 @@
 // widgets every tab is made of. Render thread only. Rules: ui_guidelines.md.
 namespace ui {
 
-// ---- palette
-constexpr ImU32 kAccent = IM_COL32(0xD7, 0x14, 0x1A, 255);     // red: active tab, hover, headings
+// ---- accent colours: Settings > "Interface colour" (#35). The ONE place they are kept: everything drawn in the tool's
+// own colour asks Accent() & co. every frame, so a new element follows the setting by itself. Colours that mean
+// something (errors, key conflicts, good / warning, the shapes in Visuals, "Practice Tool Active") are the constants
+// below and never change. Render thread only.
+struct Theme {
+  const char* name;  // in the menu
+  const char* key;   // in the config
+  ImU32 accent;      // active tab, hover, headings, sliders, lines, frames (white text on it: contrast >= 4.5)
+  ImU32 heading;     // group headings: small text on the dark window (blue is lighter here: contrast 7)
+  ImU32 accentHi;    // a big button under the mouse
+  ImU32 accentDown;  // ImGui's own buttons while pressed
+  ImU32 sel;         // picked item, dropdown hover
+  ImU32 message;     // message in the status line, "press..." in a key box
+};
+constexpr Theme kThemes[] = {
+    {"Red", "red", IM_COL32(0xD7, 0x14, 0x1A, 255), IM_COL32(0xD7, 0x14, 0x1A, 255), IM_COL32(0xEE, 0x22, 0x28, 255),
+     IM_COL32(0xA8, 0x10, 0x14, 255), IM_COL32(0x3A, 0x0D, 0x10, 255), IM_COL32(0xFF, 0x6B, 0x70, 255)},
+    {"Blue", "blue", IM_COL32(0x1E, 0x74, 0xDC, 255), IM_COL32(0x4D, 0x9D, 0xFF, 255), IM_COL32(0x2F, 0x8B, 0xF2, 255),
+     IM_COL32(0x12, 0x54, 0x9E, 255), IM_COL32(0x0C, 0x24, 0x44, 255), IM_COL32(0x74, 0xB2, 0xFF, 255)},
+};
+constexpr int kThemeCount = (int)(sizeof kThemes / sizeof kThemes[0]);
+int ThemeFromKey(const std::string& key);  // unknown = 0 (red)
+bool SetTheme(int index);                  // render thread, every frame; true = it changed (restyle ImGui)
+const Theme& CurTheme();
+inline ImU32 Accent() { return CurTheme().accent; }
+inline ImU32 Heading() { return CurTheme().heading; }
+inline ImU32 AccentHi() { return CurTheme().accentHi; }
+inline ImU32 AccentDown() { return CurTheme().accentDown; }
+inline ImU32 SelBg() { return CurTheme().sel; }
+inline ImU32 MessageCol() { return CurTheme().message; }
+inline ImU32 WithAlpha(ImU32 c, int a) { return (c & ~IM_COL32_A_MASK) | ((ImU32)a << IM_COL32_A_SHIFT); }
+
+// ---- palette (the same in every theme)
+constexpr ImU32 kLowHp = IM_COL32(0xD7, 0x14, 0x1A, 255);      // an enemy's health bar under 25%
+constexpr ImU32 kOn = IM_COL32(0x2F, 0xB8, 0x5F, 255);         // the SPEEDRUN switch while it is on
+constexpr ImU32 kOnHi = IM_COL32(0x45, 0xD6, 0x78, 255);       // ... under the mouse
+constexpr ImU32 kOnText = IM_COL32(0x06, 0x16, 0x0C, 255);
 constexpr ImU32 kText = IM_COL32(0xEC, 0xEC, 0xEC, 255);
 constexpr ImU32 kText2 = IM_COL32(0x8A, 0x8A, 0x8A, 255);      // secondary text
 constexpr ImU32 kOff = IM_COL32(0x7A, 0x7A, 0x7A, 255);        // [off]
 constexpr ImU32 kLocked = IM_COL32(0x5F, 0x5F, 0x5F, 255);     // locked / unavailable
 constexpr ImU32 kErr = IM_COL32(0xFF, 0x5A, 0x5F, 255);        // "... has priority", errors
-constexpr ImU32 kToast = IM_COL32(0xFF, 0x6B, 0x70, 255);      // message in the status line
 constexpr ImU32 kOk = IM_COL32(0x5F, 0xD3, 0x8A, 255);
 constexpr ImU32 kWarn = IM_COL32(0xF2, 0xC1, 0x4E, 255);
 constexpr ImU32 kFieldBg = IM_COL32(0x1A, 0x1A, 0x1A, 255);
 constexpr ImU32 kFieldBorder = IM_COL32(0x3A, 0x3A, 0x3A, 255);
 constexpr ImU32 kBtnBg = IM_COL32(0x1C, 0x1C, 0x1C, 255);
 constexpr ImU32 kBtnBorder = IM_COL32(0x2E, 0x2E, 0x2E, 255);
-constexpr ImU32 kSelBg = IM_COL32(0x3A, 0x0D, 0x10, 255);      // picked item, dropdown hover
 constexpr ImU32 kWindowBg = IM_COL32(8, 8, 10, 224);           // rgba(8,8,10,0.88)
 constexpr ImU32 kWhite = IM_COL32(255, 255, 255, 255);
 constexpr ImU32 kWeak = IM_COL32(0xFF, 0x3B, 0x41, 255);       // damage log: weak spot
@@ -127,6 +160,9 @@ int KeyRow(const char* id, const char* label, const char* group, const std::stri
 // Returns 1 = key box clicked, 2 = x clicked, 0.
 constexpr float kSectionCss = 17.0f;
 void Section(const char* label);
+// The menu's header (#35): a small switch with a label, its right end at x1, centred on cy. Returns true on a click.
+float PillWidth(const char* label);
+bool Pill(const char* id, const char* label, bool on, float x1, float cy, const std::string& desc);
 int KeyCell(const char* id, const char* label, const std::string& key, KeyState st, const std::string& desc,
             const std::string& keyDesc);
 bool Picture(const char* id, ImTextureID tex, float w, float h, const char* caption);  // true = clicked

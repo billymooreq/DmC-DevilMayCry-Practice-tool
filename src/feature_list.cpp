@@ -11,6 +11,7 @@
 #include "popups.h"
 #include "speedrun.h"
 #include "inputdisp.h"
+#include "tricktiming.h"
 #include "timers.h"
 #include "damagelog.h"
 #include "devtools.h"
@@ -586,6 +587,7 @@ std::vector<Feature*> CreateAll() {
   for (Feature* f : CreateEnemyFeatures()) all.push_back(f);
   for (Feature* f : CreateVisualFeatures()) all.push_back(f);
   for (Feature* f : inputdisp::CreateFeatures()) all.push_back(f);
+  for (Feature* f : tricktiming::CreateFeatures()) all.push_back(f);
   for (Feature* f : timers::CreateFeatures()) all.push_back(f);
   for (Feature* f : speedrun::CreateFeatures()) all.push_back(f);
   for (Feature* f : CreateSaveStateFeatures()) all.push_back(f);
