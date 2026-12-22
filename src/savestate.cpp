@@ -22,6 +22,7 @@
 #include "imgui.h"
 #include "config.h"
 #include "d3d9_hook.h"
+#include "fls_layout.h"
 #include "game.h"
 #include "hooks.h"
 #include "log.h"
@@ -1785,6 +1786,17 @@ bool ImportsCrt100(uintptr_t base) {
   return false;
 }
 std::vector<ModRange> g_mods;
+
+// #32: a graphics module by its name: the D3D runtime or a replacement of it (DXVK, ReShade...), Vulkan, the driver.
+// Checked before the folder: DXVK's d3d9.dll lies in the game's folder but is not the game. It counted as the game
+// until #32: a load put the stacks of DXVK's own ~12 threads back to the save -> crash in d3d9.dll right after it.
+bool IsGfxName(const char* n) {
+  static const char* pre[] = {"d3d", "dxgi", "vulkan", "winevulkan", "dxvk", "SteamOverlayVulkan", "VkLayer"};
+  for (const char* p : pre)
+    if (!_strnicmp(n, p, strlen(p))) return true;
+  return false;
+}
+uintptr_t g_d3dImpl = 0;  // the module the game's device lives in (vtable), whatever its name (OnGameDevice)
 std::vector<std::pair<uintptr_t, uintptr_t>> g_waitStubs;  // [start, end) of allowed wait syscall stubs
 
 const ModRange* ModOf(uintptr_t a) {
@@ -1809,14 +1821,15 @@ void RefreshModules() {
     const char* n = m.name.c_str();
     ModKind k = kOther;
     if ((HMODULE)m.base == self) k = kSelf;
+    else if (m.base == g_d3dImpl || IsGfxName(n)) k = kGfx;
     else if (_wcsicmp(dir.c_str(), exeDir.c_str()) == 0) k = kGame;
     else if (!_stricmp(n, "ntdll.dll") || !_stricmp(n, "KERNELBASE.dll") || !_stricmp(n, "KERNEL32.DLL") ||
              !_stricmp(n, "win32u.dll") || !_stricmp(n, "user32.dll") || !_stricmp(n, "msvcr100.dll") ||
              !_stricmp(n, "msvcp100.dll") || !_stricmp(n, "msvcr90.dll") || !_stricmp(n, "ucrtbase.dll") ||
              !_stricmp(n, "gameoverlayrenderer.dll"))
       k = kSys;
-    else if (!_strnicmp(n, "d3d", 3) || !_strnicmp(n, "dxgi", 4) || !_strnicmp(n, "nv", 2) ||
-             !_strnicmp(n, "ati", 3) || !_strnicmp(n, "amd", 3) || !_strnicmp(n, "igd", 3) || !_strnicmp(n, "igx", 3))
+    else if (!_strnicmp(n, "nv", 2) || !_strnicmp(n, "ati", 3) || !_strnicmp(n, "amd", 3) ||
+             !_strnicmp(n, "igd", 3) || !_strnicmp(n, "igx", 3) || !_strnicmp(n, "igv", 3))
       k = kGfx;
     bool phys = !_strnicmp(n, "NTPhysX", 7) || !_strnicmp(n, "APEX", 4) || !_strnicmp(n, "PhysX", 5) ||
                 !_stricmp(n, "msvcr90.dll");
@@ -2436,25 +2449,36 @@ uintptr_t* TlsCell(uintptr_t teb, int i) {  // 32-bit TEB: TlsSlots[64] at 0xE10
 // pool/driver thread, 25 s after a load) or the game gets that block meanwhile. A load puts back every FLS word
 // that points into the snapshot as it was at the save; a thread born after the save gets NULL there (the CRT makes
 // a new _ptd when that thread needs one and frees nothing when it ends).
-// Layout (Windows 10 2004+, `ss fls`): TEB.FlsData (32-bit TEB +0xFB4) = {LIST_ENTRY; void* chunk[8]} (0x28 B),
-// chunk k = 1 + (16 << k) words, word 0 not a slot. Checked once on the game thread (msvcr100's _ptd must be found
-// there, block sizes must match), else FLS is left alone (logged).
+// Where the slots are (TEB.FlsData, 32-bit TEB +0xFB4) differs between Windows builds: found on the game thread with
+// marker values and checked slot by slot against FlsGetValue (#32, fls_layout.h). Not found = no saves (g_flsOk < 0).
+// Windows 10 2004+: {LIST_ENTRY; void* chunk[8]}, chunk k = 1 + (16 << k) words, word 0 not a slot.
 std::vector<uintptr_t> g_crtSegs;
 uint64_t g_gameCreated = 0;  // the game thread's creation time
-int g_flsOk = 0;  // 0 not checked, 1 layout as expected, -1 not
+int g_flsOk = 0;  // 0 not checked, 1 layout found, -1 not
+flsl::Layout g_flsLayout;
+bool FlsRead(uintptr_t a, uint32_t& v) { return util::Read(a, v); }
 std::string g_flsWhy = "FLS layout not checked yet (first save/load)";
 template <class F>
 void ForFls(uintptr_t teb, F f) {
   uintptr_t fd = 0;
   if (g_flsOk <= 0 || !teb || !util::Read(teb + 0xFB4, fd) || !fd) return;
+  const flsl::Layout& l = g_flsLayout;
+  auto slot = [&](uint32_t index, uintptr_t cell) {
+    uintptr_t v = 0;
+    if (!util::Read(cell, v)) return false;
+    f((uint16_t)index, (uintptr_t*)cell, v);
+    return true;
+  };
+  if (l.flat) {
+    for (uint32_t i = 1; i < 128 && slot(i, fd + l.ptrOff + i * 4); ++i) {
+    }
+    return;
+  }
   for (int k = 0; k < 8; ++k) {
     uintptr_t c = 0;
-    if (!util::Read(fd + 8 + k * 4, c) || c < 0x10000) continue;
-    for (uint32_t i = 1; i <= (16u << k); ++i) {
-      uintptr_t v = 0;
-      if (!util::Read(c + i * 4, v)) break;
-      f((uint16_t)(k * 1024 + i), (uintptr_t*)(c + i * 4), v);
-    }
+    if (!util::Read(fd + l.ptrOff + k * 4, c) || c < 0x10000) continue;
+    for (uint32_t i = k ? 0 : 1; i < (16u << k); ++i)
+      if (!slot((16u << k) - 16 + i, c + (l.head + i) * 4)) break;
   }
 }
 // Game thread, not paused (heap calls).
@@ -2466,39 +2490,47 @@ void CheckFlsLayout() {
   uintptr_t teb = (uintptr_t)NtCurrentTeb(), fd = 0;
   HANDLE ph = GetProcessHeap();
   if (!gp || !util::Read(teb + 0xFB4, fd) || !fd) {
-    g_flsWhy = "FLS: no msvcr100!_getptd / TEB.FlsData - FLS slots NOT handled";
+    g_flsWhy = "FLS: no msvcr100!_getptd / TEB.FlsData - no save states";
+    LOG("savestate: %s", g_flsWhy.c_str());
     return;
   }
   uintptr_t me = (uintptr_t)gp();
   FILETIME ct{}, et{}, kt{}, ut{};
   if (GetThreadTimes(GetCurrentThread(), &ct, &et, &kt, &ut))
     g_gameCreated = ((uint64_t)ct.dwHighDateTime << 32) | ct.dwLowDateTime;
-  if (!HeapValidate(ph, 0, (void*)fd) || HeapSize(ph, 0, (void*)fd) != 0x28) {
-    g_flsWhy = Fmt("FLS: FlsData %08X is not a 0x28 B block - unknown Windows layout, FLS slots NOT handled",
-                   (unsigned)fd);
-    return;
+  DWORD idx[24];  // enough for slots in two chunks at least
+  std::vector<flsl::Probe> probes;
+  for (DWORD& i : idx) {
+    i = FlsAlloc(nullptr);
+    uint32_t v = 0x5AFE0001u + (uint32_t)(&i - idx) * 0x100;
+    if (i != FLS_OUT_OF_INDEXES && FlsSetValue(i, (void*)(uintptr_t)v)) probes.push_back({i, v});
   }
-  int chunks = 0;
-  for (int k = 0; k < 8; ++k) {
-    uintptr_t c = util::ReadOr<uintptr_t>(fd + 8 + k * 4);
-    if (!c) continue;
-    SIZE_T want = (1 + (16u << k)) * 4;
-    if (!HeapValidate(ph, 0, (void*)c) || HeapSize(ph, 0, (void*)c) < want) {
-      g_flsWhy = Fmt("FLS: chunk %d at %08X is not a %u B block - unknown layout, FLS slots NOT handled", k,
-                     (unsigned)c, (unsigned)want);
-      return;
-    }
-    ++chunks;
+  fd = util::ReadOr<uintptr_t>(teb + 0xFB4);
+  std::string bad = flsl::Find(fd, probes, FlsRead,
+                               [](uint32_t i) { return (uint32_t)(uintptr_t)FlsGetValue(i); }, &g_flsLayout);
+  for (DWORD i : idx)
+    if (i != FLS_OUT_OF_INDEXES) FlsSetValue(i, nullptr), FlsFree(i);
+  if (!bad.empty()) {
+    g_flsWhy = Fmt("FLS: layout not found on this Windows (%s) - no save states", bad.c_str());
+    LOG("savestate: %s; %zu probes; FlsData %08X, process heap block %ld B", g_flsWhy.c_str(), probes.size(),
+        (unsigned)fd, HeapValidate(ph, 0, (void*)fd) ? (long)HeapSize(ph, 0, (void*)fd) : -1L);
+    std::string w;
+    for (int i = 0; i < 32; ++i) w += Fmt(" %08X", (unsigned)util::ReadOr<uintptr_t>(fd + i * 4));
+    LOG("savestate: FlsData words:%s", w.c_str());
+    return;
   }
   bool found = false;
   g_flsOk = 1;
   ForFls(teb, [&](uint16_t, uintptr_t*, uintptr_t v) { found |= v == me; });
   if (!found) {
     g_flsOk = -1;
-    g_flsWhy = "FLS: msvcr100's _ptd not among the slots - unknown layout, FLS slots NOT handled";
+    g_flsWhy = "FLS: msvcr100's _ptd not among the slots - no save states";
+    LOG("savestate: %s", g_flsWhy.c_str());
     return;
   }
-  g_flsWhy = Fmt("FLS layout OK (%d chunks on the game thread, msvcr100 _ptd %08X found)", chunks, (unsigned)me);
+  g_flsWhy = Fmt("FLS layout OK (%s at +0x%X, head %u, FlsData block %ld B; every slot = FlsGetValue; msvcr100 _ptd "
+                 "%08X found)", g_flsLayout.flat ? "flat" : "chunks", g_flsLayout.ptrOff, g_flsLayout.head,
+                 HeapValidate(ph, 0, (void*)fd) ? (long)HeapSize(ph, 0, (void*)fd) : -1L, (unsigned)me);
   LOG("savestate: %s", g_flsWhy.c_str());
 }
 // A pointer into the snapshot: a msvcr100 / physics heap segment (also one allocated after a save: an orphan after
@@ -3147,6 +3179,8 @@ std::string DoSave(int s) {
   CrtSegments();
   ListGameThreads();
   CheckFlsLayout();  // #27
+  if (g_flsOk < 0 && (inc & kIncFls))  // #32: a load could corrupt the game's heap later: refuse, no risk
+    return Say(false, "Save states don't work on this Windows version yet", "save: refused - " + g_flsWhy);
   DWORD renderTid = RenderTid();  // #27
   uintptr_t exeBase = (uintptr_t)GetModuleHandleW(nullptr);
   auto include = [&](const MEMORY_BASIC_INFORMATION& mbi, uint8_t* kind, uintptr_t* caller) -> bool {
@@ -4349,15 +4383,71 @@ using MiniDumpWriteDump_t = BOOL(WINAPI*)(HANDLE, DWORD, HANDLE, MINIDUMP_TYPE, 
                                           PMINIDUMP_USER_STREAM_INFORMATION, PMINIDUMP_CALLBACK_INFORMATION);
 MiniDumpWriteDump_t g_mdw = nullptr;
 wchar_t g_dumpPath[MAX_PATH] = {};
+wchar_t g_dumpDir[MAX_PATH] = {}, g_crashLog[MAX_PATH] = {};
 volatile LONG g_dumped = 0;
 uintptr_t g_selfBase = 0, g_selfEnd = 0;
 
+// #32: one line at the end of DmCPracticeTool.log with plain file calls (the logger's lock / heap may be broken now)
+void CrashLine(const char* line) {
+  HANDLE f = CreateFileW(g_crashLog, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0,
+                         nullptr);
+  if (f == INVALID_HANDLE_VALUE) return;
+  DWORD w;
+  WriteFile(f, line, (DWORD)strlen(line), &w, nullptr);
+  CloseHandle(f);
+}
+
 LONG CALLBACK CrashCatcher(EXCEPTION_POINTERS* e) {
   DWORD code = e->ExceptionRecord->ExceptionCode;
-  if (!g_armed || !g_mdw || (code != 0xC0000374 && code != 0xC0000005 && code != 0xC0000409)) return EXCEPTION_CONTINUE_SEARCH;
+  if (!g_armed || !g_mdw) return EXCEPTION_CONTINUE_SEARCH;
+  if (code != 0xC0000374 && code != 0xC0000005 && code != 0xC0000409 && code != 0xC000001D && code != 0xC0000094 &&
+      code != 0xC0000096 && code != 1)  // #32: 1 = the engine's own fatal error (appError / a failed check)
+    return EXCEPTION_CONTINUE_SEARCH;
   uintptr_t at = (uintptr_t)e->ExceptionRecord->ExceptionAddress;
   if (code == 0xC0000005 && at >= g_selfBase && at < g_selfEnd) return EXCEPTION_CONTINUE_SEARCH;  // SafeRead
-  if (InterlockedCompareExchange(&g_dumped, 1, 0) != 0) return EXCEPTION_CONTINUE_SEARCH;
+  // #32: up to 3 dumps, one per address: an access violation somebody handles (a driver, an overlay) must not use up
+  // the only dump before the real crash
+  static uintptr_t seen[3] = {};
+  static volatile LONG lock = 0;  // thread id of the one writing
+  const LONG me = (LONG)GetCurrentThreadId();
+  for (int i = 0;; ++i) {
+    LONG was = InterlockedCompareExchange(&lock, me, 0);
+    if (was == 0) break;
+    // another thread writes a dump: wait - going on would let the game's handler end the process in the middle of it
+    if (was == me || i > 400) return EXCEPTION_CONTINUE_SEARCH;
+    Sleep(25);
+  }
+  struct Unlock {
+    ~Unlock() { InterlockedExchange(&lock, 0); }
+  } unlock;
+  LONG no = g_dumped;
+  if (no >= 3) return EXCEPTION_CONTINUE_SEARCH;
+  for (uintptr_t x : seen)
+    if (x == at) return EXCEPTION_CONTINUE_SEARCH;
+  seen[no] = at;
+  g_dumped = no + 1;
+  if (wchar_t* dot = wcsrchr(g_dumpPath, L'.')) dot[-1] = (wchar_t)(L'1' + no);  // ..._<tick>_<n>.dmp
+  CreateDirectoryW(g_dumpDir, nullptr);  // #32: players do not have it - no dump was ever written for them
+  {
+    char mod[MAX_PATH] = "?", line[512];
+    HMODULE m = nullptr;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCWSTR)at, &m))
+      GetModuleFileNameA(m, mod, MAX_PATH);
+    const char* s = strrchr(mod, '\\');
+    snprintf(line, sizeof line, "CRASH? exception %08lX at %s+0x%X on thread %lu (access %lu, address %08X), dump %ld in DmCPT_dumps\n",
+             code, s ? s + 1 : mod, (unsigned)(at - (uintptr_t)m), GetCurrentThreadId(),
+             e->ExceptionRecord->NumberParameters > 1 ? (DWORD)e->ExceptionRecord->ExceptionInformation[0] : 0,
+             e->ExceptionRecord->NumberParameters > 1 ? (unsigned)e->ExceptionRecord->ExceptionInformation[1] : 0, no + 1);
+    CrashLine(line);
+  }
+  HANDLE f = CreateFileW(g_dumpPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
+  if (f != INVALID_HANDLE_VALUE) {
+    MINIDUMP_EXCEPTION_INFORMATION mei{GetCurrentThreadId(), e, FALSE};
+    g_mdw(GetCurrentProcess(), GetCurrentProcessId(), f,
+          (MINIDUMP_TYPE)(MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo), &mei, nullptr, nullptr);
+    CloseHandle(f);
+  }
   {  // where each register points: region, owner (our VirtualAlloc table), heap of a slot (no heap use here)
     wchar_t tp[MAX_PATH];
     wcscpy_s(tp, g_dumpPath);
@@ -4387,13 +4477,6 @@ LONG CALLBACK CrashCatcher(EXCEPTION_POINTERS* e) {
       }
       CloseHandle(t);
     }
-  }
-  HANDLE f = CreateFileW(g_dumpPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr);
-  if (f != INVALID_HANDLE_VALUE) {
-    MINIDUMP_EXCEPTION_INFORMATION mei{GetCurrentThreadId(), e, FALSE};
-    g_mdw(GetCurrentProcess(), GetCurrentProcessId(), f,
-          (MINIDUMP_TYPE)(MiniDumpWithIndirectlyReferencedMemory | MiniDumpWithThreadInfo), &mei, nullptr, nullptr);
-    CloseHandle(f);
   }
   return EXCEPTION_CONTINUE_SEARCH;
 }
@@ -4535,8 +4618,10 @@ bool WantEarly() {
 void InstallCrashCatcher() {
   if (g_mdw) return;
   if (HMODULE dh = LoadLibraryW(L"dbghelp.dll")) g_mdw = (MiniDumpWriteDump_t)GetProcAddress(dh, "MiniDumpWriteDump");
-  swprintf(g_dumpPath, MAX_PATH, L"%sDmCPT_dumps\\savestate_crash_%u.dmp", util::ExeDir().c_str(),
+  swprintf(g_dumpPath, MAX_PATH, L"%sDmCPT_dumps\\savestate_crash_%u_1.dmp", util::ExeDir().c_str(),
            (unsigned)GetTickCount());
+  swprintf(g_dumpDir, MAX_PATH, L"%sDmCPT_dumps", util::ExeDir().c_str());
+  swprintf(g_crashLog, MAX_PATH, L"%sDmCPracticeTool.log", util::ExeDir().c_str());
   HMODULE self = nullptr;
   GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                      (LPCWSTR)&CrashCatcher, &self);
@@ -4547,8 +4632,47 @@ void InstallCrashCatcher() {
   AddVectoredExceptionHandler(1, CrashCatcher);
 }
 
+// #32: which D3D9 the game runs on (for the log: DXVK, another wrapper, or Windows' own).
+void NoteD3dModule(void* device) {
+  // Several entries: Windows' compatibility layer replaces some of them (v1.0: QueryInterface is in apphelp.dll).
+  HMODULE m = nullptr;
+  wchar_t path[MAX_PATH] = {}, win[MAX_PATH] = {};
+  UINT wl = GetWindowsDirectoryW(win, MAX_PATH);
+  for (int i : {23, 26, 91, 41, 81, 16}) {  // CreateTexture, CreateVertexBuffer, CreateVertexShader, BeginScene...
+    HMODULE c = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCWSTR)(*reinterpret_cast<void***>(device))[i], &c) ||
+        c == GetModuleHandleW(nullptr))
+      continue;
+    GetModuleFileNameW(c, path, MAX_PATH);
+    const wchar_t* fn = wcsrchr(path, L'\\');
+    bool sys = wl && !_wcsnicmp(path, win, wl);
+    if (sys && !IsGfxName(util::WideToUtf8(fn ? fn + 1 : path).c_str())) continue;  // a system dll that is not D3D
+    m = c;
+    break;
+  }
+  if (!m) {
+    LOG("savestate: the module of the game's D3D9 device was not found (known by name only)");
+    return;
+  }
+  g_d3dImpl = (uintptr_t)m;
+  MODULEINFO mi{};
+  GetModuleInformation(GetCurrentProcess(), m, &mi, sizeof mi);
+  bool dxvk = false;
+  MEMORY_BASIC_INFORMATION mbi;
+  const uintptr_t end = g_d3dImpl + mi.SizeOfImage;
+  for (uintptr_t a = g_d3dImpl; a < end && !dxvk && VirtualQuery((void*)a, &mbi, sizeof mbi); a += mbi.RegionSize) {
+    if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD))) continue;
+    static const char key[] = "dxvk.conf";
+    const char *b = (const char*)mbi.BaseAddress, *e = b + mbi.RegionSize;
+    dxvk = std::search(b, e, key, key + sizeof key - 1) != e;
+  }
+  LOG("savestate: the game's D3D9 is %s%s", util::WideToUtf8(path).c_str(), dxvk ? " = DXVK (D3D9 over Vulkan)" : "");
+}
+
 void OnGameDevice(void* device) {
   if (g_devHooked || !device || !WantEarly()) return;
+  NoteD3dModule(device);
   if (InstallDeviceHooks(*reinterpret_cast<void***>(device))) {
     g_early = true;
     InstallCrashCatcher();  // #26: on from the start never went through SetArmed - no dump of the M02 crash

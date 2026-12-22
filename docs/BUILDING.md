@@ -62,7 +62,7 @@ Results go to `test_result.txt`.
 | `src/autorun.*` | test scripts (only run when a `DmCPT_autorun.txt` exists next to the exe) |
 | `src/config.*` | `DmCPracticeTool.json` |
 | `data/missions.json`, `data/razium.png` | built-in checkpoint catalog and a picture for the About section (embedded into the DLL) |
-| `tests/` | offline test host, save format test, save state store test |
+| `tests/` | offline test host, save format test, save state store test, FLS layout test |
 | `third_party/` | Dear ImGui 1.91.8, MinHook 1.3.4, nlohmann/json 3.11.3 (see `VERSIONS.txt`); fonts JetBrains Mono and Barlow Condensed (SIL OFL 1.1, `fonts/OFL_*.txt`) |
 
 ## Adding a game build

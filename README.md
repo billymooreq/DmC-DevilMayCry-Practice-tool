@@ -203,6 +203,7 @@ Save the exact moment and go back to it as often as you like — like save state
   much memory the slots use.
 - In **Fullscreen**, Alt+Tab empties the slots (the game rebuilds its graphics then). Use **Borderless** if you
   Alt+Tab a lot.
+- Works with **DXVK** too (tested with DXVK 3.2.1).
 - Save states count as cheats ("Practice Tool Active", no achievements) and are off in Speedrun mode.
 
 ### Unlocks

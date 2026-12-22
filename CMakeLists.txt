@@ -106,3 +106,7 @@ target_link_libraries(save_test PRIVATE bcrypt)
 # --- offline page store test (#29, not deployed): pack / share / restore of the save-state store ----
 add_executable(store_test tests/store_test.cpp src/savestate_store.cpp)
 target_include_directories(store_test PRIVATE src)
+
+# --- offline test of the FLS layout finder (#32, not deployed) ----
+add_executable(fls_test tests/fls_test.cpp)
+target_include_directories(fls_test PRIVATE src)
