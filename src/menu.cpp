@@ -41,10 +41,12 @@
 #include "ui.h"
 #include "unlock.h"
 #include "util.h"
+#include "updater.h"
 #include "version.h"
 #include "speedrun.h"
 #include "inputdisp.h"
 #include "tricktiming.h"
+#include "evadetiming.h"
 #include "timers.h"
 #include "visuals.h"
 #include "window_mode.h"
@@ -62,7 +64,29 @@ using ui::RowOpt;
 // centred 16:9 area of the screen (on 21:9 it stays next to the weapon HUD instead of drifting to the edge),
 // size relative to that area's height (base 30 px at 1080 lines x 0.83).
 constexpr float kOverlayX = 0.148f, kOverlayY = 0.910f, kOverlayScale = 0.83f, kOverlayBasePx = 30.0f;
-constexpr float kBaseW = 560.0f, kBaseH = 600.0f;  // menu window at the default zoom, css px (x kBoost at 1080p)
+// Menu window at zoom 1, css px (x kBoost at 1080p). #38: every tab has its own size - Cheats / Visuals (two columns) are
+// kWideW wide, the others kNarrowW, and the window is as high as the tab needs (kBaseH at most; more scrolls). The text
+// is the same size on every tab: the config keeps the width of a narrow tab (winW), and that is the zoom.
+constexpr float kWideW = 880.0f, kNarrowW = 560.0f, kBaseH = 600.0f;
+constexpr float kZoomMin = 0.6f, kZoomMax = 2.0f;
+bool WideTab(const std::string& tab) { return tab == "Cheats" || tab == "Visuals"; }
+float ScreenBase(const ImVec2& ds) { return std::min(3.0f, std::max(0.6f, ds.y / 1080.0f)) * ui::kBoost; }  // zoom 1
+float SavedZoom(const ImVec2& ds) {
+  if (g_cfg.winW <= 0) return 1.0f;
+  return std::max(kZoomMin, std::min(kZoomMax, g_cfg.winW * ds.x / (kNarrowW * ScreenBase(ds))));
+}
+// The player drags the window on this tab to css px (at zoom 1): the text grows and shrinks with it. The two-column tabs
+// made narrower first keep the text (the columns become one, `wide` = their width in css of the text), then shrink it.
+void ZoomFromWidth(const std::string& tab, float css, float saved, float* zoom, float* wide) {
+  float z = css / kNarrowW;
+  if (WideTab(tab)) {
+    float low = std::min(saved, 0.9f);
+    if (css >= kWideW * low) z = css / kWideW, *wide = kWideW;
+    else if (css >= kNarrowW * low) z = low, *wide = css / low > kWideW * 0.98f ? kWideW : css / low;
+    else *wide = kNarrowW;
+  }
+  *zoom = std::max(kZoomMin, std::min(kZoomMax, z));
+}
 constexpr const char* kGitHub = "https://github.com/billymooreq/DmC-DevilMayCry-Practice-tool";
 const char* const kTabs[] = {"Cheats", "Practice", "Enemies", "Visuals", "Save states", "Runs", "Unlocks", "Saves",
                              "Hotkeys", "Settings", "Dev"};
@@ -73,8 +97,9 @@ std::mutex g_mu;                          // g_tab, g_toast, g_rows
 std::string g_tab = "Cheats";  // the first tab; remembered by name for this session only
 std::string g_toast;
 ULONGLONG g_toastAt = 0;
-float g_winW = 0;      // menu window width of the last frame (its zoom)
+float g_dragZoom = 0;  // the zoom while the player drags an edge of the menu window (0 = the saved one)
 bool g_candy = false;  // the Easter egg in About
+std::atomic<int> g_winRect[4] = {0, 0, 0, 0};
 std::atomic<float> g_winSet[4] = {-1, -1, -1, -1};  // autorun ui_win: x y w h as fractions of the screen
 
 // The 16:9 rectangle centred on the screen (letterboxed on 16:10, pillarboxed on 21:9).
@@ -358,9 +383,9 @@ void RunAction(const char* id, const Btn& b) {
 }
 
 // ------------------------------------------------------------------ Cheats tab
-// TRICK TIMING (#34, Visuals tab): Vergil's super jump. Grey with "[Vergil only]" while somebody else is played.
-void TrickTimingGroup() {
-  ui::Group("Trick timing");
+// TIMING (#34, #36; one group since #38, Visuals tab), first part: Vergil's super jump / super dash. Grey with
+// "[Vergil only]" while somebody else is played.
+void TrickTimingRows() {
   const char* id = "trick_timing";
   Seen(id);
   features::Feature* f = features::Find(id);
@@ -389,11 +414,18 @@ void TrickTimingGroup() {
   };
   percent("ttwidth", "Width", &o.width, 30, 60, "How much of the screen the bar takes. 100% = all across the screen.");
   percent("ttsound", "Sound", &o.sound, 0, 50,
-          "Volume. A beep on each green window, with two quiet ticks counting to the second one: press Trick Up on the "
-          "last beep. 0% = no sound.");
+          "Volume. A beep on each green window, with two quiet ticks counting to the second one: press on the last beep. "
+          "0% = no sound.");
+  n = {};
+  n.min = -150, n.max = 150, n.step = 5, n.def = 0, n.hardMax = 150, n.integer = true, n.unit = " ms";
+  float off = (float)o.offset;
+  if (ui::Number("ttoffset", "Offset", &off, n, o.offset != 0,
+                 opt(true, "For the beeps only. Always late by ear? More: they come earlier. Always early? Less. "
+                           "Calibrate sets it for you.")))
+    o.offset = (int)std::lround(off), ch = true;
   if (ui::Toggle("ttexact", "Green always counts", o.exact,
-                 opt(true, "Helps you: a press in the green is always a super jump. Off = like the normal game: it "
-                           "sometimes misses by a frame even when you press in the green.")))
+                 opt(true, "Helps you: a press in the green is always a super jump or a super dash. Off = like the normal game: "
+                           "there it is partly luck, a press in the green often misses by a frame.")))
     o.exact = !o.exact, ch = true;
   n = {};
   n.min = 5, n.max = 20, n.step = 1, n.def = 10, n.hardMax = 20, n.integer = true;
@@ -402,13 +434,56 @@ void TrickTimingGroup() {
     o.history = (int)std::lround(hist), ch = true;
   percent("ttbg", "Background", &o.bg, 0, 60, "A dark box behind the bar: 0% = none, 100% = black.");
   if (ch) tricktiming::SetOptions(o);
-  std::vector<Btn> b = {ActionBtn("trick_timing_clear", "Clear"), ActionBtn("trick_timing_reset_position", "Reset position")};
+  Btn cal;
+  int got = 0;
+  const bool calOn = tricktiming::Calibrating(&got);
+  cal.label = calOn ? "Calibrate: " + std::to_string(got) + "/10" : "Calibrate";
+  cal.desc = "Ten beeps: press your Trick Up button on each one. Sets Offset, so that the beeps fit you.";
+  if (!v.on || tricktiming::NotVergil()) cal.kind = BtnKind::Disabled, cal.why = "turn Super jump / dash timing on and play as Vergil";
+  std::vector<Btn> b = {ActionBtn("trick_timing_clear", "Clear"), ActionBtn("trick_timing_reset_position", "Reset position"), cal};
   int c = ui::Buttons("ttbtn", b);
+  if (c == 2 && !calOn && cal.kind != BtnKind::Disabled) tricktiming::Calibrate();
   if (c == 0) tricktiming::Clear();
   else if (c == 1) tricktiming::ResetPosition();
 }
 
+// TIMING, second part (#36): a countdown to the next hit with the Demon Evade window.
+void EvadeTimingRows() {
+  FeatToggle("evade_timing");
+  evadetiming::Options o = evadetiming::GetOptions();
+  bool ch = false;
+  auto opt = [](const char* desc) {
+    RowOpt r;
+    r.sub = true;
+    r.desc = desc;
+    return r;
+  };
+  ui::NumSpec n;
+  n.min = 0.5f, n.max = 2.0f, n.step = 0.1f, n.def = 1.0f, n.hardMax = 2.0f, n.unit = "\xC3\x97";
+  ch |= ui::Number("etsize", "Size", &o.size, n, std::fabs(o.size - 1.0f) > 1e-3f, opt("Size of the evade bar."));
+  auto percent = [&](const char* rid, const char* label, float* v, float min, float def, const char* desc) {
+    float p = std::round(*v * 100.0f);
+    ui::NumSpec s;
+    s.min = min, s.max = 100, s.step = 10, s.def = def, s.hardMax = 100, s.integer = true, s.unit = "%";
+    if (ui::Number(rid, label, &p, s, std::fabs(p - def) > 0.5f, opt(desc))) *v = p / 100.0f, ch = true;
+  };
+  percent("etwidth", "Width", &o.width, 30, 40, "How much of the screen the bar takes. 100% = all across the screen.");
+  percent("etsound", "Sound", &o.sound, 0, 50, "Volume. Two quiet ticks, then a beep: evade on the beep. 0% = no sound.");
+  n = {};
+  n.min = 5, n.max = 20, n.step = 1, n.def = 10, n.hardMax = 20, n.integer = true;
+  float hist = (float)o.history;
+  if (ui::Number("ethist", "History", &hist, n, o.history != 10, opt("How many of the last tries are shown and counted in the percent.")))
+    o.history = (int)std::lround(hist), ch = true;
+  percent("etbg", "Background", &o.bg, 0, 60, "A dark box behind the bar: 0% = none, 100% = black.");
+  if (ch) evadetiming::SetOptions(o);
+  std::vector<Btn> b = {ActionBtn("evade_timing_clear", "Clear"), ActionBtn("evade_timing_reset_position", "Reset position")};
+  int c = ui::Buttons("etbtn", b);
+  if (c == 0) evadetiming::Clear();
+  else if (c == 1) evadetiming::ResetPosition();
+}
+
 void TabCheats() {
+  ui::BeginColumns("##cheats");
   ui::Group("Player");
   FeatToggle("inf_hp");
   FeatToggle("ohko_player");
@@ -439,6 +514,7 @@ void TabCheats() {
     }
   }
 
+  ui::NextColumn();
   ui::Group("Damage");
   FeatNumber("dmg_dealt", 0);
   FeatNumber("dmg_taken", 0);
@@ -466,6 +542,7 @@ void TabCheats() {
   }
   FeatNumber("freecam", 0, "Speed", true);
   FeatNumber("freecam", 1, "Dante distance", true);
+  ui::EndColumns();
 }
 
 // ------------------------------------------------------------------ Practice tab
@@ -1110,12 +1187,32 @@ void InputDisplayGroup() {
   else if (c == 1) inputdisp::ResetPosition();
 }
 
+// A collision row with its Movement capsule option behind a triangle (#38). Closed at first, open when the capsule is
+// already on; the triangle has the accent colour while it is on.
+void CollisionRows(const char* id, int* open) {
+  Seen(id);
+  features::Feature* f = features::Find(id);
+  if (!f || f->params.empty()) return;
+  features::View v = features::Get(id);
+  bool capsule = v.manualP[0] != 0;
+  if (*open < 0) *open = capsule;
+  bool show = *open != 0;
+  RowOpt o = FeatOpt(f, v);
+  o.more = &show;
+  o.moreOn = capsule;
+  o.moreDesc = show ? "Hides the Movement capsule line." : "Shows one more line: Movement capsule.";
+  if (ui::Toggle(id, f->name, v.on, o)) features::ToggleManual(id);
+  if (show) FeatOption(id, 0);
+  *open = show;
+}
+
+// Two columns (#38): shapes of bodies and attacks + the timing trainers | the level + Input display + settings.
 void TabVisuals() {
+  ui::BeginColumns("##visuals");
   ui::Group("Collisions");
-  FeatToggle("vis_enemy_collision");
-  FeatOption("vis_enemy_collision", 0);
-  FeatToggle("vis_player_collision");
-  FeatOption("vis_player_collision", 0);
+  static int enemyMore = -1, playerMore = -1;
+  CollisionRows("vis_enemy_collision", &enemyMore);
+  CollisionRows("vis_player_collision", &playerMore);
   ui::Group("Attacks");
   FeatToggle("vis_hitboxes");
   FeatNumber("vis_hitboxes", 0, "Keep on screen", true);
@@ -1123,6 +1220,11 @@ void TabVisuals() {
   FeatNumber("vis_area_damage", 0, "Keep on screen", true);
   FeatToggle("vis_hit_markers");
   FeatToggle("vis_level_hazards");
+  ui::Group("Timing");
+  TrickTimingRows();
+  EvadeTimingRows();
+
+  ui::NextColumn();
   ui::Group("Triggers");
   FeatToggle("vis_cutscene_triggers");
   FeatToggle("vis_arena_triggers");
@@ -1150,7 +1252,6 @@ void TabVisuals() {
   FeatToggle("vis_invisible_walls");
   FeatOption("vis_invisible_walls", 0);
 
-  TrickTimingGroup();   // user, #34: here and not in Cheats; #35: right above Input display
   InputDisplayGroup();  // #24: above Options / Colours (those two are about the shapes above)
 
   ui::Group("Options");
@@ -1193,6 +1294,7 @@ void TabVisuals() {
               {visuals::Color(Cat::Loading), "Loading zones"},
               {visuals::Color(Cat::OtherTrigger), "Other triggers"},
               {visuals::Color(Cat::Walls), "Invisible walls"}});
+  ui::EndColumns();
 }
 
 // ------------------------------------------------------------------ KEY BINDINGS window (#21)
@@ -1230,9 +1332,11 @@ const std::vector<BindSection>& BindLayout() {
       {"Visuals",
        {{"Collisions", {"vis_enemy_collision", "vis_player_collision"}},
         {"Attacks", {"vis_hitboxes", "vis_area_damage", "vis_hit_markers", "vis_level_hazards"}},
+        {"Timing",
+         {"trick_timing", "trick_timing_clear", "trick_timing_reset_position", "evade_timing", "evade_timing_clear",
+          "evade_timing_reset_position"}},
         {"Triggers", {"vis_cutscene_triggers", "vis_arena_triggers", "vis_loading_zones", "vis_other_triggers"}},
         {"Walls", {"vis_invisible_walls"}},
-        {"Trick timing", {"trick_timing", "trick_timing_clear", "trick_timing_reset_position"}},
         {"Input display", {"input_display", "input_display_clear", "input_display_reset_position"}}}},
       {"Save states",  // #29: per slot, load (F5..) then save (Alt+F5.., #30)
        {{"Slots", {"ss_load_1", "ss_save_1", "ss_load_2", "ss_save_2", "ss_load_3", "ss_save_3", "ss_load_4",
@@ -1442,8 +1546,8 @@ void BindsWindow() {
   // above the menu window (also after a click on the menu), but not above a dropdown the menu opened
   if (!ui::AnyPopupOpen()) ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
   if (vis) {
-    ImFont* base = ImGui::GetFont();
-    ImGui::SetWindowFontScale(P(13) / base->FontSize);
+    ImFont* font = ImGui::GetFont();
+    ImGui::SetWindowFontScale(ui::FontScale(font, P(13)));
     ImVec2 p = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize();
     ImVec2 np(std::max(0.0f, std::min(p.x, ds.x - sz.x)), std::max(0.0f, std::min(p.y, ds.y - sz.y)));
     if (np.x != p.x || np.y != p.y) ImGui::SetWindowPos(np);
@@ -2206,7 +2310,8 @@ void TabSettings() {
     b[0].label = "Reset window size and position";
     b[0].desc = "Puts the menu window back to its default place and size.";
     if (ui::Buttons("resetwin", b) == 0) {
-      g_cfg.winW = 0;
+      g_cfg.winX = g_cfg.winY = g_cfg.winW = g_cfg.winH = g_cfg.winWide = 0;
+      g_cfg.winTabH.clear();
       MarkConfigDirty();
       Say("Window reset");
     }
@@ -2278,6 +2383,16 @@ void TabSettings() {
       dm.locked = true, dm.lockText = kSpeedrunLock, dm.desc += "\nOff in Speedrun mode.";
     if (ui::Toggle("debugmenu", "Unlock the game's debug menu", devtools::DebugMenuOn(), dm))
       devtools::SetDebugMenu(!devtools::DebugMenuOn()), MarkConfigDirty();
+  }
+  {
+    RowOpt uo;
+    uo.desc = "Once per game start the tool asks GitHub which version is the newest. If yours is older, UPDATE! appears at "
+              "the top of the menu; nothing is downloaded until you click it. Off: the tool never goes online.";
+    if (ui::Toggle("updates", "Check for updates", g_cfg.checkUpdates, uo)) {
+      g_cfg.checkUpdates = !g_cfg.checkUpdates;
+      MarkConfigDirty();
+      updater::SettingChanged();
+    }
   }
   o.desc = "Shows the Dev tab (dumps, logs). For testing.";
   if (ui::Toggle("devtab", "Show Dev tab", g_cfg.showDevTab, o)) g_cfg.showDevTab = !g_cfg.showDevTab, MarkConfigDirty();
@@ -2820,6 +2935,8 @@ void DrawEnemyHp() {
   float big = 22 * s, smallPx = 15 * s, o = std::max(1.0f, std::round(2 * s));
   ImFont* fb = ui::Get(ui::F::Heavy, big);
   ImFont* fs = ui::Get(ui::F::Heavy, smallPx);
+  big = ui::FontScale(fb, big) * fb->FontSize;  // the sizes the fonts were built for
+  smallPx = ui::FontScale(fs, smallPx) * fs->FontSize;
   for (const enemies::HpLabel& l : v.labels) {
     float dx = l.x - v.camX, dy = l.y - v.camY, dz = l.z - v.camZ;
     float depth = dx * fx + dy * fy + dz * fz;
@@ -2834,8 +2951,8 @@ void DrawEnemyHp() {
     float total = sa.x + sb.x;
     float bottom = std::floor(sy - 4 * s);
     ImVec2 bar0(std::floor(sx - barW * 0.5f), bottom - barH), bar1(bar0.x + barW, bottom);
-    ImVec2 ta(std::floor(sx - total * 0.5f), bar0.y - gap - sa.y);
-    ImVec2 tb(ta.x + sa.x, ta.y + sa.y - sb.y - big * 0.06f);
+    ImVec2 ta(std::floor(sx - total * 0.5f), std::floor(bar0.y - gap - sa.y));
+    ImVec2 tb(std::floor(ta.x + sa.x), std::floor(ta.y + sa.y - sb.y - big * 0.06f));
     for (int ox = -1; ox <= 1; ++ox)
       for (int oy = -1; oy <= 1; ++oy)
         if (ox || oy) {
@@ -2865,6 +2982,24 @@ void Header(const ImVec2& wp, float W, std::string& tab) {
   std::string ver = std::string("v") + kToolVersion;
   ui::Text(dl, ui::F::Mono, vpx, ImVec2(wp.x + P(10) + tw + P(8), wp.y + (h - vpx) * 0.5f + P(1)), ui::kOff, ver.c_str());
   float leftEnd = wp.x + P(10) + tw + P(8) + ui::Measure(ui::F::Mono, vpx, ver.c_str()).x;
+  // UPDATE! right after the version (#38): only when GitHub has a newer one, never in Speedrun mode
+  updater::View up = updater::Get();
+  if (up.state != updater::State::None && !features::SpeedrunMode()) {
+    std::string l = "UPDATE!", d;
+    if (up.state == updater::State::Downloading) {
+      l = "UPDATE " + std::to_string(up.percent) + "%";
+      d = "Downloading v" + up.version + " from GitHub.";
+    } else if (up.state == updater::State::Done) {
+      l = "RESTART";
+      d = "v" + up.version + " is ready. Restart the game to finish.";
+    } else {
+      d = "v" + up.version + " is out. Click to download it from GitHub; restart the game to finish.";
+      if (!up.error.empty()) d += "\nThe last try did not work: " + up.error + ". Nothing was changed.";
+    }
+    float ux = leftEnd + P(8);
+    if (ui::Tag("##update", l.c_str(), up.state == updater::State::Downloading, ux, wp.y + h * 0.5f + P(1), d)) updater::Click();
+    leftEnd = ux + ui::TagWidth(l.c_str());
+  }
   // from the right end: close (x), the game version, the SPEEDRUN switch (#35)
   ImVec2 x0(wp.x + W - P(4) - P(22), wp.y + P(1));
   ImGui::SetCursorScreenPos(x0);
@@ -2906,13 +3041,14 @@ void Header(const ImVec2& wp, float W, std::string& tab) {
   float x = wp.x + P(4);
   int n = g_cfg.showDevTab ? kTabCount : kTabCount - 1;
   // #29: 10-11 tabs: less padding when they do not fit in one line, then a second line
-  float sp = tpx * 0.06f, pad = P(16), avail = W - P(8), sum = 0;
+  // laid out for a narrow tab's window on every tab: the names stay where they are when the width changes
+  float sp = tpx * 0.06f, pad = P(16), avail = std::min(W, P(kNarrowW)) - P(8), sum = 0;
   for (int i = 0; i < n; ++i) sum += ui::Measure(ui::F::Title, tpx, ui::Upper(kTabs[i]).c_str(), sp).x;
   if (sum + pad * n > avail) pad = std::max(P(8), (avail - sum) / n);
   for (int i = 0; i < n; ++i) {
     std::string t = ui::Upper(kTabs[i]);
     float w = ui::Measure(ui::F::Title, tpx, t.c_str(), sp).x + pad;
-    if (x + w > wp.x + W - P(4) + 0.5f && x > wp.x + P(4)) {  // wrap
+    if (x + w > wp.x + P(4) + avail + 0.5f && x > wp.x + P(4)) {  // wrap
       x = wp.x + P(4);
       ty += tabH;
     }
@@ -2985,7 +3121,7 @@ constexpr int kHintLines = 4;
 float HintHeight(const std::string& text, float W, std::vector<std::string>* lines, int maxLines) {
   float px = P(12), lh = px * 1.55f, wrap = W - P(20);
   ImFont* f = ui::Get(ui::F::Mono, px);
-  float sc = px / f->FontSize;
+  float sc = std::fabs(px - f->FontSize) <= 0.75f ? 1.0f : px / f->FontSize;  // as ui::Text draws it
   int n = 0;
   size_t s = 0;
   while (s <= text.size()) {
@@ -3021,32 +3157,78 @@ float HintHeight(const std::string& text, float W, std::vector<std::string>* lin
 void Window() {
   ImGuiIO& io = ImGui::GetIO();
   ImVec2 ds = io.DisplaySize;
-  float ss = ui::Screen() * ui::kBoost;  // menu units at the default zoom
-  // Size/position: saved as fractions of the screen; the default fits 1080p and grows with the resolution.
-  static bool placed = false;
-  static float placedW = -1;
-  static ImVec2 placedFor;
-  bool set = false;
-  ImVec2 size, pos;
-  if (g_winSet[2] > 0) {  // autorun ui_win
-    size = ImVec2(g_winSet[2] * ds.x, g_winSet[3] * ds.y);
-    pos = ImVec2(g_winSet[0] * ds.x, g_winSet[1] * ds.y);
+  if (ds.x <= 0 || ds.y <= 0) return;
+  float base = ScreenBase(ds);
+  std::string tab;
+  {
+    std::lock_guard<std::mutex> lk(g_mu);
+    tab = g_tab;
+  }
+  if (tab == "Dev" && !g_cfg.showDevTab) tab = "Settings";
+  // The size is worked out every frame from the saved zoom and the height the tab needed last time (css px of the text).
+  // Only while the mouse button is down the window is the player's; what they did is taken over when they let go.
+  static std::map<std::string, float> fit;
+  static ImVec2 setPos, setSize;             // what we asked for
+  static bool moved = false, sized = false;  // the player dragged the window / an edge
+  static bool cut = false;                   // the tab needs more height than it gets: it scrolls
+  static ImVec2 userPos, userSize;
+  float zoom = SavedZoom(ds);
+  auto save = [&] {
+    if (g_cfg.winW <= 0) g_cfg.winW = zoom * kNarrowW * base / ds.x;
+    if (g_cfg.winH <= 0) g_cfg.winH = std::min(1.0f, kBaseH * base / ds.y);
+    MarkConfigDirty();
+  };
+  if (g_winSet[2] > 0) {  // autorun ui_win: as if dragged on this tab; the height is the limit of every tab
+    ZoomFromWidth(tab, g_winSet[2] * ds.x / base, zoom, &zoom, &g_cfg.winWide);
+    g_cfg.winW = zoom * kNarrowW * base / ds.x;
+    g_cfg.winX = g_winSet[0];
+    g_cfg.winY = g_winSet[1];
+    g_cfg.winH = g_winSet[3];
+    g_cfg.winTabH.clear();
     g_winSet[2] = -1;
-    set = true;
-  } else if (!placed || g_cfg.winW != placedW || placedFor.x != ds.x || placedFor.y != ds.y) {  // + resolution change
-    size = g_cfg.winW > 0 ? ImVec2(g_cfg.winW * ds.x, g_cfg.winH * ds.y) : ImVec2(kBaseW * ss, kBaseH * ss);
-    pos = g_cfg.winW > 0 ? ImVec2(g_cfg.winX * ds.x, g_cfg.winY * ds.y) : ImVec2(60 * ss, 60 * ss);
-    set = true;
+    save();
   }
-  if (set) {
-    placedFor = ds;
-    placed = true;
-    placedW = g_cfg.winW;
-    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
-    ImGui::SetNextWindowPos(pos, ImGuiCond_Always);
-    g_winW = size.x;
+  bool down = ImGui::IsMouseDown(ImGuiMouseButton_Left);
+  if (!down && (moved || sized)) {
+    if (moved || g_cfg.winW <= 0) {
+      g_cfg.winX = std::max(0.0f, userPos.x / ds.x);
+      g_cfg.winY = std::max(0.0f, userPos.y / ds.y);
+    }
+    save();
+    if (sized && std::fabs(userSize.x - setSize.x) > 1.0f) {
+      ZoomFromWidth(tab, userSize.x / base, zoom, &zoom, &g_cfg.winWide);
+      g_cfg.winW = zoom * kNarrowW * base / ds.x;
+    }
+    if (sized && std::fabs(userSize.y - setSize.y) > 1.0f) {
+      // lower than the tab needs (or a tab that scrolls anyway): this tab's own height from now on. About as high or
+      // higher: the window goes on fitting the tab.
+      float need = fit[tab] * base * zoom;
+      bool fits = userSize.y >= need * (cut ? 1.0f : 0.85f) && need <= g_cfg.winH * ds.y;
+      if (!fits) g_cfg.winTabH[tab] = std::min(1.0f, userSize.y / ds.y);
+      else g_cfg.winTabH.erase(tab);
+    }
+    moved = sized = false;
+    g_dragZoom = 0;
   }
-  ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(kBaseW * 0.6f * ss, ds.x), std::min(220 * ss, ds.y)), ds);
+  if (!down || setSize.x <= 0) {
+    float wide = g_cfg.winWide > 0 ? std::max(kNarrowW, std::min(kWideW, g_cfg.winWide)) : kWideW;
+    float limit = g_cfg.winH > 0 ? g_cfg.winH * ds.y : kBaseH * base;
+    auto own = g_cfg.winTabH.find(tab);
+    if (own != g_cfg.winTabH.end()) limit = own->second * ds.y;
+    limit = std::max(std::min(220 * base, ds.y), std::min(limit, ds.y));
+    auto f = fit.find(tab);
+    float need = f != fit.end() ? std::ceil(f->second * base * zoom) : setSize.y > 0 ? setSize.y : limit;
+    cut = need > limit;
+    setSize = ImVec2(std::floor(std::min((WideTab(tab) ? wide : kNarrowW) * base * zoom, ds.x * 0.96f)),
+                     std::floor(std::max(std::min(220 * base, ds.y), std::min(limit, need))));
+    // the whole window stays on screen; the place the player chose is kept for the tabs that fit there
+    ImVec2 at = g_cfg.winW > 0 ? ImVec2(g_cfg.winX * ds.x, g_cfg.winY * ds.y) : ImVec2(60 * base, 60 * base);
+    setPos = ImVec2(std::floor(std::max(0.0f, std::min(at.x, ds.x - setSize.x))),
+                    std::floor(std::max(0.0f, std::min(at.y, ds.y - setSize.y))));
+    ImGui::SetNextWindowSize(setSize, ImGuiCond_Always);
+    ImGui::SetNextWindowPos(setPos, ImGuiCond_Always);
+  }
+  ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(kNarrowW * kZoomMin * base, ds.x), std::min(220 * base, ds.y)), ds);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
@@ -3056,23 +3238,19 @@ void Window() {
                               ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings);
   ImGui::PopStyleColor();
   if (vis) {
-    ImFont* base = ImGui::GetFont();
-    ImGui::SetWindowFontScale(P(13) / base->FontSize);
-    // keep the whole window on screen (resolution change, saved position from a bigger screen)
-    ImVec2 p = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize();
-    ImVec2 np(std::max(0.0f, std::min(p.x, ds.x - sz.x)), std::max(0.0f, std::min(p.y, ds.y - sz.y)));
-    if (np.x != p.x || np.y != p.y) ImGui::SetWindowPos(np);
-    g_winW = sz.x;
-    if (!ImGui::IsMouseDragging(ImGuiMouseButton_Left) && ds.x > 0 && ds.y > 0) {
-      float fx = np.x / ds.x, fy = np.y / ds.y, fw = sz.x / ds.x, fh = sz.y / ds.y;
-      if (std::fabs(fx - g_cfg.winX) > 0.001f || std::fabs(fy - g_cfg.winY) > 0.001f ||
-          std::fabs(fw - g_cfg.winW) > 0.001f || std::fabs(fh - g_cfg.winH) > 0.001f) {
-        g_cfg.winX = fx;
-        g_cfg.winY = fy;
-        g_cfg.winW = fw;
-        g_cfg.winH = fh;
-        placedW = fw;
-        MarkConfigDirty();
+    ImFont* font = ImGui::GetFont();
+    ImGui::SetWindowFontScale(ui::FontScale(font, P(13)));
+    ImVec2 np = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize();
+    g_winRect[0] = (int)np.x, g_winRect[1] = (int)np.y, g_winRect[2] = (int)sz.x, g_winRect[3] = (int)sz.y;
+    if (down) {
+      if (std::fabs(sz.x - setSize.x) > 1.0f || std::fabs(sz.y - setSize.y) > 1.0f) sized = true;
+      if (std::fabs(np.x - setPos.x) > 1.0f || std::fabs(np.y - setPos.y) > 1.0f) moved = true;
+      userPos = np;
+      userSize = sz;
+      if (sized) {
+        float wide = g_cfg.winWide;
+        g_dragZoom = zoom;
+        if (std::fabs(sz.x - setSize.x) > 1.0f) ZoomFromWidth(tab, sz.x / base, zoom, &g_dragZoom, &wide);
       }
     }
     // soft shadow under the window
@@ -3083,23 +3261,19 @@ void Window() {
                         IM_COL32(0, 0, 0, 14));
     }
     ComputeConflicts();
-    std::string tab;
-    {
-      std::lock_guard<std::mutex> lk(g_mu);
-      tab = g_tab;
-    }
-    if (tab == "Dev" && !g_cfg.showDevTab) tab = "Settings";
     static std::string hintTab;  // the hint belongs to the tab it was set on (also when a script switches tabs)
     if (hintTab != tab) {
       ui::ClearHint();
       hintTab = tab;
     }
+    const std::string drawn = tab;
     Header(np, sz.x, tab);
     std::vector<std::string> lines;
     const std::string& hint = ui::Hint();
     std::string shown = hint.empty() ? "Point at a line to see what it does." : hint;
     float hintH = g_cfg.hideHints ? 0 : HintHeight(shown, sz.x, &lines);
-    float listH = std::max(P(40), np.y + sz.y - ImGui::GetCursorScreenPos().y - hintH);
+    float listTop = ImGui::GetCursorScreenPos().y;
+    float listH = std::max(P(40), np.y + sz.y - listTop - hintH);
     ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, std::max(3.0f, P(6)));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, P(2)));
     ImGui::BeginChild("##list", ImVec2(sz.x, listH), ImGuiChildFlags_AlwaysUseWindowPadding, 0);
@@ -3119,6 +3293,8 @@ void Window() {
     else if (tab == "Dev") TabDev();
     g_drawTab.clear();
     ui::Space(6);
+    // what this tab needs without scrolling: everything above the list, the list, the hint
+    fit[tab] = (listTop - np.y + ImGui::GetCursorPosY() + P(2) + hintH + 1.0f) / ui::S();
     ImGui::EndChild();
     if (!g_cfg.hideHints) {
       ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -3129,7 +3305,7 @@ void Window() {
         ui::Text(dl, ui::F::Mono, px, ImVec2(np.x + P(10), y + P(7) + i * lh + (lh - px) * 0.5f),
                  hint.empty() ? ui::kOff : ui::kSoft, lines[i].c_str());
     }
-    {
+    if (tab != drawn) {  // clicked in the header (a script may have picked another one meanwhile)
       std::lock_guard<std::mutex> lk(g_mu);
       g_tab = tab;
     }
@@ -3179,6 +3355,10 @@ void SetWindow(float x, float y, float w, float h) {
   g_winSet[2] = w;
 }
 
+void WindowRect(int out[4]) {
+  for (int i = 0; i < 4; ++i) out[i] = g_winRect[i];
+}
+
 void SetupStyle() { ui::ApplyImGuiStyle(1.0f); }
 
 void SetBindsWindow(int open) {
@@ -3200,9 +3380,8 @@ void Draw() {
   ImGuiIO& io = ImGui::GetIO();
   ImVec2 ds = io.DisplaySize;
   float ss = std::min(3.0f, std::max(0.6f, ds.y / 1080.0f));
-  float base = ss * ui::kBoost;  // the default zoom (user: the prototype sizes were too small to read)
-  float w = g_winW > 0 ? g_winW : (g_cfg.winW > 0 ? g_cfg.winW * ds.x : kBaseW * base);
-  float zoom = std::min(2.0f, std::max(0.6f, w / (kBaseW * base)));
+  float base = ss * ui::kBoost;  // zoom 1 (user: the prototype sizes were too small to read)
+  float zoom = state::menuOpen && g_dragZoom > 0 ? g_dragZoom : SavedZoom(ds);
   ui::SetScales(ss, base * zoom);
   if (ui::SetTheme(g_cfg.uiColour) || std::fabs(g_styleFor - ui::S()) > 0.01f) {
     g_styleFor = ui::S();
@@ -3218,6 +3397,7 @@ void Draw() {
   timers::Draw(state::menuOpen);
   inputdisp::Draw(state::menuOpen);
   tricktiming::Draw(state::menuOpen);
+  evadetiming::Draw(state::menuOpen);
   if (state::menuOpen) Window();
   else DrawNotice();  // #29 (with the menu open the status line shows the same text)
   if (state::menuOpen && g_cfg.bindsOpen) BindsWindow();  // closes with the menu, opens again with it

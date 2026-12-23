@@ -24,6 +24,23 @@ next to the exe (see "Files" below).
 4. **Steam achievements guard** — hooks a few `ISteamUserStats` methods so achievements and Steam stats are
    blocked after the first cheat (and while an unlock runs).
 
+## Updates
+
+`src/updater.cpp` and `src/update_net.cpp`. Once per game start a background thread sends one HTTPS request (WinHTTP) to
+`api.github.com/repos/billymooreq/DmC-DevilMayCry-Practice-tool/releases/latest` and compares the tag with `kToolVersion`.
+No answer within a few seconds, an error or GitHub's rate limit: nothing happens, one line in the log. The request
+carries nothing but the tool's name and version (User-Agent). **Settings → Check for updates** (`check_updates`) turns it
+off.
+
+UPDATE! downloads the release files `dinput8.dll` and `dinput8.dll.sha256`. Only addresses of this repository's
+releases are accepted, only over HTTPS, and a redirect may only end on GitHub's own hosts. The SHA-256 of the file must
+match the published one (and the one GitHub's release list gives, if it does). The hash protects against broken
+downloads; that the file is the author's rests on HTTPS and the GitHub account.
+
+Windows does not let anybody overwrite a DLL that is in use, but it can be renamed: the new file is written as
+`dinput8.new` and read back, `dinput8.dll` becomes `dinput8.old`, `dinput8.new` becomes `dinput8.dll`. If a step fails, the
+old file goes back. The next start of the game deletes `dinput8.old`.
+
 ## Direct3D 9 and the menu
 
 `src/d3d9_hook.cpp` creates a dummy D3D9 device to read the device vtable, then hooks `Present`, `Reset` and a few
@@ -93,7 +110,7 @@ health right after the call returns.
   `DVButtonMap`, key and pad names from its `DMCKbdInputConfig.ini` / `DMCGamepadInputConfig.ini`. Button numbers
   differ between v1.3 and v1.0, so they are taken by name from the game's `ENTButton` enum. Frames are counted in
   game time without the world's slow-downs (hit stops), times Game speed; nothing counts while the game is paused.
-- Super jump timing (`src/tricktiming.cpp`): releasing the shot starts the hover action; 0.233 s and 0.65 s later the
+- Super jump / dash timing (`src/tricktiming.cpp`), Vergil's super jump and super dash (the same with a direction held): releasing the shot starts the hover action; 0.233 s and 0.65 s later the
   game takes the pawn's current velocity as a new jump. Trick Up moves the pawn 500 units up in one step 0.2 s after
   the press, so if one of those two moments is the very next step, the huge velocity of that step becomes a jump. The
   windows are one step long at any FPS. The bar runs by the clock and stops at the key / button press itself (read
@@ -101,6 +118,13 @@ health right after the call returns.
   moves the window by a frame; the tool sets the `LiveExecuteTime` of the teleport and of the first window in the
   pawn's `m_Timeline.m_ScheduledItems`, and ends the hover action (`EndAction`) right after the teleport for the second
   one. Things move by 1-3 frames; the FPS is not changed. The sounds (`src/cuesound.cpp`) are played through WASAPI.
+  The result comes from the frame in which the game took the press, not from the bar. The delay from the button to that
+  frame is measured on every try (median of the last ones), and the bar and the sounds run ahead by it. Every try, a miss
+  too, also tells where the window was against the bar: the mean of the last 30 is where the green stands in the next try
+  (from the 4th one, at most 6 frames away). Both are kept in `DmCPracticeTool.json`.
+- Demon evade timing (`src/evadetiming.cpp`): a Demon Evade counts when an attack touches the place the player left within
+  0.18 s of the evade. The time of the next hit comes from the enemy's action schedule, for Mundus from measured times, for
+  projectiles from how fast they come closer. The result comes from the contacts in the game, not from the countdown.
 - Skip cutscenes calls the game's own cutscene cancel (the same path as its Skip button) while a cutscene plays.
   Skip hints & pop-ups presses the game's own OK callback of the item screen and hides tutorial hints.
 - Timers (`src/timers.cpp`) sample the same two values the community LiveSplit autosplitter reads — the loading flag

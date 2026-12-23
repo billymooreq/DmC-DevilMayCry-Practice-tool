@@ -2,10 +2,15 @@
 
 #include <Xinput.h>
 
+#include <atomic>
 #include <cstdio>
+#include <deque>
+#include <mutex>
 #include <string>
+#include <thread>
 
 #include "config.h"
+#include "cuesound.h"
 #include "hooks.h"
 #include "hotkeys.h"
 #include "imgui.h"
@@ -44,14 +49,39 @@ DWORD WINAPI hkXInputGetState(DWORD idx, XINPUT_STATE* st) {
   if (idx < 4) ++state::xinputCalls[idx];
   if (idx == 0 && st && state::padFake) {  // autorun tests: a pretend pad (input display, #23)
     static DWORD packet = 0;
-    unsigned b = state::padFakeButtons;
+    // testDelayMs: the game sees the pad as it was that long ago
+    struct Was {
+      double t;
+      unsigned b;
+      int x, y;
+    };
+    static std::deque<Was> was;
+    static std::mutex mu;
+    static std::atomic<bool> sampling{false};
+    Was s{0, state::padFakeButtons, state::padFakeLX, state::padFakeLY};
+    if (int ms = state::testDelayMs) {
+      if (!sampling.exchange(true))
+        std::thread([] {
+          for (;; Sleep(1)) {
+            std::lock_guard<std::mutex> lk(mu);
+            was.push_back({cuesound::Now(), state::padFakeButtons, state::padFakeLX, state::padFakeLY});
+            if (was.size() > 1000) was.pop_front();
+          }
+        }).detach();
+      std::lock_guard<std::mutex> lk(mu);
+      double t = cuesound::Now() - ms / 1000.0;
+      if (!was.empty()) s = was.front();
+      for (const Was& w : was)
+        if (w.t <= t) s = w;
+    }
+    unsigned b = s.b;
     memset(st, 0, sizeof *st);
     st->dwPacketNumber = ++packet;
     st->Gamepad.wButtons = (WORD)(b & 0xFFFF);
     st->Gamepad.bLeftTrigger = (b & 0x10000) ? 255 : 0;
     st->Gamepad.bRightTrigger = (b & 0x20000) ? 255 : 0;
-    st->Gamepad.sThumbLX = (SHORT)state::padFakeLX.load();
-    st->Gamepad.sThumbLY = (SHORT)state::padFakeLY.load();
+    st->Gamepad.sThumbLX = (SHORT)s.x;
+    st->Gamepad.sThumbLY = (SHORT)s.y;
     r = ERROR_SUCCESS;
   }
   if (r == ERROR_SUCCESS && st && state::menuOpen) memset(&st->Gamepad, 0, sizeof(st->Gamepad));

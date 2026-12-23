@@ -1,8 +1,8 @@
 # DmC Practice Tool
 
 A practice and training tool for **DmC: Devil May Cry** (PC): cheats, mission and checkpoint select, save states,
-enemy spawner, damage log, hitbox and trigger view, an input display, a Vergil super jump trainer, a free camera,
-speedrun timers and one-click unlocks — all in an in-game menu.
+enemy spawner, damage log, hitbox and trigger view, an input display, a Vergil super jump and super dash trainer, a
+Demon Evade trainer, a free camera, speedrun timers and one-click unlocks — all in an in-game menu that can update itself.
 
 ![Game version](https://img.shields.io/badge/game-v1.3%20%28current%20Steam%29-brightgreen)
 ![v1.0](https://img.shields.io/badge/game-v1.0%20%282013%29-brightgreen)
@@ -24,7 +24,9 @@ speedrun timers and one-click unlocks — all in an in-game menu.
 4. Start the game.
 5. Press **Insert** to open or close the menu.
 
-**To update**, replace `dinput8.dll` with the new one. Your settings, checkpoints and best times stay.
+**To update** (from v2.2.0 on): when a new version is out, a green **UPDATE!** button appears at the top of the menu. Click
+it, then restart the game. That's all. From an older version, replace `dinput8.dll` with the new one by hand once more.
+Your settings, checkpoints and best times stay either way.
 
 **To remove the tool**, delete `dinput8.dll` from `Binaries\Win32`. Your game files are not changed.
 
@@ -43,9 +45,13 @@ Good to know before you start:
 ## The menu
 
 - The menu is a list. Point at any line and a short help text appears at the bottom.
+- **UPDATE!** at the top of the menu means that a newer version is out. Click it: the tool downloads the new version from
+  this GitHub page and checks the file. Restart the game to finish. If something goes wrong, nothing is changed.
 - **SPEEDRUN** at the top of the menu turns **Speedrun mode** on and off from any tab: all cheats off and locked,
   ready for a run (more under Runs). It is green while it is on.
-- Drag the edges of the menu window to make it bigger or smaller — the text grows with it.
+- The menu window fits the tab you are on: **Cheats** and **Visuals** are wide and have two columns, short tabs are small.
+- Drag the edges of the menu window to make it bigger or smaller — the text grows with it, on all tabs. Make Cheats or
+  Visuals narrow and the two columns become one.
   **Settings** → **Reset window size and position** puts it back.
 - **Numbers:** drag the slider, use the arrows, or click the number and type any value (for example a game speed
   above the slider's end).
@@ -130,26 +136,39 @@ the **Key bindings** window (**Hotkeys** tab). Cheats, Practice, Enemies and Vis
 
 ### Visuals
 
-- **Enemy collision / Player collision** — the body shapes that hits are checked against.
+- **Enemy collision / Player collision** — the body shapes that hits are checked against. The small arrow at the end of
+  the line shows one more option: **Movement capsule**, the shape used for walking and bumping into things.
 - **Attack hitboxes** — the area each attack can hit, while it is active (Dante's and the enemies').
 - **Explosions & area damage** — explosions, shock waves, poison and other damage zones while they can hurt, and
   grenades and bombs in flight.
 - **Hit markers** — a small star where a hit really landed.
 - **Level hazards** — parts of the level that hurt when touched (fire, spikes, poison, pits).
+- **Super jump / dash timing** (Vergil only, in the Vergil's Downfall DLC) — a bar on screen that helps you learn Vergil's
+  super jump and super dash. It counts as a cheat.
+  - **Super jump:** jump, shoot, let the shoot button go and press **Trick Up** when the line is in one of the two green
+    zones. Don't hold a direction.
+  - **Super dash:** the same, but hold a direction first and press **Trick Up** or **Trick Down**.
+  - The line stops where you pressed. Below it you see how many frames early or late you were, how high or far you went
+    and your last tries. A lower FPS makes the zones wider.
+  - **The green fits itself to you.** After your first 3 tries it moves to where the game really counts your presses. It
+    only moves between tries, and it is kept for the next time you play. **Clear** puts it back.
+  - The green is a guide, not a promise: when the FPS jumps around, the game can still miss by a frame.
+  - **Green always counts** — a press in the green always works. Off by default. It helps you: this is not how the
+    normal game behaves.
+  - **Sound** — a beep on each green zone and two quiet ticks that count to the second one. **Offset** moves the beeps
+    earlier or later, **Calibrate** sets it for you: press on ten beeps.
+  - **Size**, **Width**, **History**, **Background**, **Clear**, **Reset position**. Drag the bar while the menu is
+    open.
+- **Demon evade timing** — a bar counts down to the next hit. Press Demon + Evade while it is in the green: that is a Demon
+  Evade. Below it you see if you were early, in time or late, and your last tries. With some enemies and bosses the
+  countdown can be off or missing. It counts as a cheat.
+  - **Sound** — two quiet ticks, then a beep: evade on the beep.
+  - **Size**, **Width**, **History**, **Background**, **Clear**, **Reset position**.
 - **Cutscene / Arena / Other triggers** — the areas that start a cutscene, a fight or a script when Dante walks in.
 - **Loading zones** (blue) — the areas that load or unload the next part of the level when Dante walks in. The
   label says which parts of the level the zone loads. A faint zone is switched off for now.
 - **Grid (1 m)** on the triggers — a 1 m grid on the trigger areas near the camera, so their size is easy to read.
 - **Invisible walls** — the walls you can't see that stop Dante (with an optional 1 m grid).
-- **Super jump timing** (Vergil only, in the Vergil's Downfall DLC) — a bar on screen that helps you learn Vergil's
-  super jump. Jump, shoot, let the shoot button go and press **Trick Up** when the line is in one of the two green
-  zones. Don't hold a direction. The line stops where you pressed, and below it you see how many frames early or late
-  you were, the height of the jump and your last tries. A lower FPS makes the zones wider. It counts as a cheat.
-  - **Green always counts** — a press in the green is always a super jump. Off by default. It helps you: the normal
-    game sometimes misses by a frame even when you press in the green.
-  - **Sound** — a beep on each green zone and two quiet ticks that count to the second one.
-  - **Size**, **Width**, **History**, **Background**, **Clear**, **Reset position**. Drag the bar while the menu is
-    open.
 - **Input display** — your inputs on screen, like in a fighting game's training mode: newest on top, with how
   many frames each was held. It shows the game's actions (Melee, Special, Shoot, Jump, Angel, Demon, Evade, Devil
   Trigger, weapon switches…), so keyboard and gamepad look the same and your button settings in the game are
@@ -253,6 +272,8 @@ Works in the main menu after you pick your save slot. A backup of your save is m
 - **Show "Practice Tool Active" only on loading screens** — the label is not shown while you play. You see it on
   loading screens and between missions (the results screen and the next mission's start screen). Off by default.
 - **Unlock the game's debug menu** — hold Angel + Demon and press Pause to open the developers' own debug menu.
+- **Check for updates** — on from the start. Once per game start the tool asks GitHub which version is the newest. Turn it
+  off and the tool never goes online.
 - **Save config / Load config**, **Compatibility report** (see FAQ), **About**.
 
 ### Several features on one key (presets)
@@ -294,6 +315,8 @@ The built-in list (**Default checkpoints**) is always there if you want to go ba
 - **To restore a save from a backup:** close the game, then copy the files from the backup folder into your Steam
   save folder: `Steam\userdata\<your number>\220440\remote\`. If Steam asks about a Cloud conflict, choose the
   **local** files.
+- **Internet:** once per game start the tool asks GitHub for the newest version number, and that's all. It downloads
+  something only when you click **UPDATE!**. **Settings** → **Check for updates** turns this off.
 - Your settings are kept in `Binaries\Win32\DmCPracticeTool.json`, your best times in `DmCPT_timers.json`.
 
 ## Both game versions on one PC
@@ -329,6 +352,15 @@ only says which game version you have and what the tool can find in it — no pe
 **The menu is not visible in my OBS recording.**
 Close the game, open `Binaries\Win32\DmCPracticeTool.json` in Notepad and change `"render"` in the `"hooks"`
 section from `"vtable"` to `"present"` (or `"endscene"`). Start the game again.
+
+**The text in the menu is blurry.**
+Set the game's resolution to the same as your monitor's (in the game's video options). With a lower one, Windows
+stretches the whole picture, and the menu with it.
+
+**UPDATE! says "Not updated".**
+Nothing was changed, you can go on playing. Try again later, or download the zip from
+[Releases](https://github.com/billymooreq/DmC-DevilMayCry-Practice-tool/releases) and replace `dinput8.dll` by hand. "The
+game folder is write-protected" means that Windows does not let the game change files in its own folder.
 
 **The game does not start after installing the tool.**
 Delete `dinput8.dll` and check that the game starts without it. If it does, please open an issue and attach

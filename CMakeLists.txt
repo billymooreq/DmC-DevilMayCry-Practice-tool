@@ -67,6 +67,7 @@ add_library(dinput8 SHARED
   src/inputdisp.cpp
   src/trick.cpp
   src/tricktiming.cpp
+  src/evadetiming.cpp
   src/cuesound.cpp
   src/speedrun.cpp
   src/window_mode.cpp
@@ -82,6 +83,8 @@ add_library(dinput8 SHARED
   src/savestate.cpp
   src/savestate_store.cpp
   src/savestate_features.cpp
+  src/update_net.cpp
+  src/updater.cpp
   src/resources.rc
   src/dinput8.def)
 target_include_directories(dinput8 PRIVATE src ${TP}/nlohmann)
@@ -91,6 +94,11 @@ set_target_properties(dinput8 PROPERTIES OUTPUT_NAME dinput8)
 option(DMCPT_SIMULATE_UNKNOWN_BUILD "Treat every game build as unknown (testing only)" OFF)
 if(DMCPT_SIMULATE_UNKNOWN_BUILD)
   target_compile_definitions(dinput8 PRIVATE DMCPT_SIMULATE_UNKNOWN_BUILD)
+endif()
+# Test build: the updater reads where to look from a file next to the exe (docs/BUILDING.md).
+option(DMCPT_UPDATE_TEST "Updater takes its source from DmCPT_update_test.txt (testing only)" OFF)
+if(DMCPT_UPDATE_TEST)
+  target_compile_definitions(dinput8 PRIVATE DMCPT_UPDATE_TEST)
 endif()
 # the catalog is built into the DLL: rebuild when it changes
 set_source_files_properties(src/resources.rc PROPERTIES OBJECT_DEPENDS
@@ -113,3 +121,8 @@ target_include_directories(store_test PRIVATE src)
 # --- offline test of the FLS layout finder (#32, not deployed) ----
 add_executable(fls_test tests/fls_test.cpp)
 target_include_directories(fls_test PRIVATE src)
+
+# --- offline updater test (#38, not deployed): versions, release list, SHA-256, swapping a loaded DLL ----
+add_executable(update_test tests/update_test.cpp src/update_net.cpp)
+target_include_directories(update_test PRIVATE src ${TP}/nlohmann)
+target_link_libraries(update_test PRIVATE bcrypt)

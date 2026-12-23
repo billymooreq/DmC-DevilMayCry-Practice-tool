@@ -74,6 +74,7 @@ void SetScales(float screen, float menu);
 bool FontsWanted();     // the sizes for these scales are not built yet (and the mouse is not held)
 void RebuildFonts();    // between frames, after ImGui_ImplDX9_InvalidateDeviceObjects (the backend rebuilds)
 ImFont* Get(F f, float px);  // the built font closest to px; draw it at px
+float FontScale(const ImFont* font, float px);  // for SetWindowFontScale: 1 when the font was built for this size
 ImFont* Overlay();           // "Practice Tool Active" (Segoe UI Bold from Windows, as before)
 ImTextureID Razium(float* w, float* h);  // the Easter egg picture (decoded on first use), nullptr if not available
 float Screen();  // screen scale
@@ -93,12 +94,24 @@ void ClearHint();
 
 // ---- rows (inside the menu's list child; css px x S())
 struct RowOpt {
-  bool sub = false;              // nested: 34 px from the left, grey label
+  bool sub = false;              // nested: right under its parent's name (kSubPad from the left), grey label
   bool locked = false;           // grey, no hover, click does nothing
   std::string lockText;          // right side when locked: "[Infinite HP has priority]"
   std::string desc;              // hint
   bool picked = false;           // list rows: picked item (dark red, "› ")
+  // Toggle only (#38): a small triangle at the row's right end that shows / hides a rarely used nested row. The
+  // click on it flips *more and does not switch the row. moreOn = what is hidden there is on: accent colour.
+  bool* more = nullptr;
+  bool moreOn = false;
+  const char* moreDesc = "";     // hint while the mouse is on the triangle
 };
+constexpr float kRowPad = 18, kSubPad = 26;  // left end of a row's name / of a nested row's name, css px
+// Two columns inside the list (#38: Cheats, Visuals): Begin, the left groups, Next, the right groups, End. A list
+// narrower than two kColMin columns stays one column (the same groups, left ones first).
+constexpr float kColMin = 370;
+void BeginColumns(const char* id);
+void NextColumn();
+void EndColumns();
 void Group(const char* label);
 const std::string& CurrentGroup();  // the last Group() label drawn
 // [ON] / [off] at the right; returns true on a click (never when locked).
@@ -163,6 +176,9 @@ void Section(const char* label);
 // The menu's header (#35): a small switch with a label, its right end at x1, centred on cy. Returns true on a click.
 float PillWidth(const char* label);
 bool Pill(const char* id, const char* label, bool on, float x1, float cy, const std::string& desc);
+// A green button in the header (#38, UPDATE!), its left end at x0, centred on cy. busy = grey, no click.
+float TagWidth(const char* label);
+bool Tag(const char* id, const char* label, bool busy, float x0, float cy, const std::string& desc);
 int KeyCell(const char* id, const char* label, const std::string& key, KeyState st, const std::string& desc,
             const std::string& keyDesc);
 bool Picture(const char* id, ImTextureID tex, float w, float h, const char* caption);  // true = clicked

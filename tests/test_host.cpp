@@ -70,9 +70,12 @@ int wmain(int argc, wchar_t** argv) {
   std::wstring dll = argc > 1 ? argv[1] : dir + L"dinput8.dll";
 
   // Config for the test: overlay forced on and menu open, so the screenshot shows both.
-  FILE* cfg = _wfopen((dir + L"DmCPracticeTool.json").c_str(), L"w");
-  fputs("{\"debug\":{\"force_overlay\":true,\"menu_open_at_start\":true}}\n", cfg);
-  fclose(cfg);
+  // DMCPT_TEST_KEEP_CFG=1: the config that is already there is used.
+  if (!GetEnvironmentVariableW(L"DMCPT_TEST_KEEP_CFG", nullptr, 0)) {
+    FILE* cfg = _wfopen((dir + L"DmCPracticeTool.json").c_str(), L"w");
+    fputs("{\"debug\":{\"force_overlay\":true,\"menu_open_at_start\":true}}\n", cfg);
+    fclose(cfg);
+  }
 
   WNDCLASSEXW wc{sizeof wc};
   wc.lpfnWndProc = WndProc;

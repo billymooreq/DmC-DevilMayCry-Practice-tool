@@ -454,7 +454,7 @@ void Draw(bool menuOpen) {
   ImGui::PopStyleVar(3);
   ImGui::PopStyleColor();
   if (open) {
-    ImGui::SetWindowFontScale(P(13) / mono->FontSize);
+    ImGui::SetWindowFontScale(ui::FontScale(mono, P(13)));
     // position / size remembered as fractions of the screen
     ImVec2 p = ImGui::GetWindowPos(), sz = ImGui::GetWindowSize();
     ImVec2 np(std::max(0.0f, std::min(p.x, ds.x - sz.x)), std::max(0.0f, std::min(p.y, ds.y - sz.y)));

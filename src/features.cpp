@@ -19,6 +19,7 @@
 #include "timers.h"
 #include "trick.h"
 #include "tricktiming.h"
+#include "evadetiming.h"
 #include "ue3/engine.h"
 #include "version.h"
 #include "visuals.h"
@@ -198,6 +199,7 @@ void OnFrame() {
   inputdisp::OnFrame(w);
   trick::OnFrame(w);
   tricktiming::OnFrame(w);
+  evadetiming::OnFrame(w);
   visuals::OnFrame(w);
   if (allowed) camera::OnFrame(w);
 

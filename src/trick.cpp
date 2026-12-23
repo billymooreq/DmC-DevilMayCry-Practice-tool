@@ -74,12 +74,14 @@ struct Sample {
   float dt;
   game::Vec loc, vel;
   int nt, dv, acts, up;
+  char dash;  // the trick that runs: U up, D down, A dash in the air, G on the ground, 0 none
   std::string extra;
 };
 enum { kIdle, kWait, kRun, kDone };
 std::mutex g_mu;
 std::atomic<int> g_st{kIdle};
-bool g_pad = true, g_trace = false, g_ms = false;
+int g_dev = 0;  // 0 the pretend pad, 1 the real keyboard (SendInput)
+bool g_trace = false, g_ms = false;
 std::vector<Ev> g_ev;
 std::vector<Sample> g_s;
 std::string g_result;
@@ -87,19 +89,20 @@ int g_still = 0, g_n = 0, g_waited = 0;
 float g_stillT = 0;
 double g_t = 0;
 int g_frozen = 0;
-std::atomic<int> g_jitter{0};
+std::atomic<int> g_jitter{0}, g_spike{0}, g_spikeMs{0};
+std::atomic<double> g_base{60};
 std::atomic<bool> g_phase{false};
 std::atomic<double> g_frame{1 / 60.0};
 int g_snap = -1;
 std::string g_snapName;
 
 void KeyNow(char b, bool down) {
-  if (!g_pad) {  // never into another window
+  if (g_dev == 1) {  // never into another window
     DWORD pid = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &pid);
     if (pid != GetCurrentProcessId()) return;
   }
-  if (g_pad) {
+  if (g_dev == 0) {
     auto bit = [&](unsigned m) { down ? state::padFakeButtons |= m : state::padFakeButtons &= ~m; };
     switch (b) {
       case 'J': bit(0x1000); break;
@@ -133,12 +136,16 @@ void KeyNow(char b, bool down) {
 }
 
 void Key(char b, bool down) {
-  if (!g_phase || b != 'R') return KeyNow(b, down);
+  const bool phase = g_phase && (b == 'R' || b == 'T');
+  const int late = g_dev == 1 ? state::testDelayMs.load() : 0;  // the pad has its own delay (input.cpp)
+  if (!phase && !late) return KeyNow(b, down);
   static int n = 0;  // evenly over the frame, the same for down and up
-  if (down) ++n;
-  std::thread([=, wait = std::fmod(n * 0.618034, 1.0) * g_frame] {
-    double until = cuesound::Now() + wait;
-    while (cuesound::Now() < until) YieldProcessor();
+  if (down && phase) ++n;
+  std::thread([=, wait = phase ? std::fmod(n * 0.618034, 1.0) * g_frame : 0.0] {
+    double at = cuesound::Now() + wait;
+    while (cuesound::Now() < at) YieldProcessor();
+    if (late && (b == 'R' || b == 'T')) state::testKey = down ? 1 : 0;  // "the button itself": the tool sees it now, the game later
+    for (double due = at + late / 1000.0; cuesound::Now() < due;) due - cuesound::Now() > 0.003 ? Sleep(1) : YieldProcessor();
     KeyNow(b, down);
   }).detach();
 }
@@ -170,11 +177,18 @@ void Finish(const char* why) {
   } else {
     float z0 = g_s[0].loc.z, mz = -1e9f, mv = -1e9f;
     double tm = 0, dtSum = 0;
+    float md = 0, mh = 0, dEnd = 0, dGround = -1;  // horizontal: farthest, fastest, where it ended, where he was back at the height he jumped from
+    int mhAt = -1, dash = -1;
     int mvAt = -1, seen[3] = {-1, -1, -1}, count = 0;
     for (size_t i = 0; i < g_s.size(); ++i) {
       const Sample& s = g_s[i];
       if (s.loc.z - z0 > mz) mz = s.loc.z - z0, tm = s.t;
       if (s.vel.z > mv) mv = s.vel.z, mvAt = (int)i;
+      float d = std::hypot(s.loc.x - g_s[0].loc.x, s.loc.y - g_s[0].loc.y), vh = std::hypot(s.vel.x, s.vel.y);
+      md = std::max(md, d), dEnd = d;
+      if (i > 12 && dGround < 0 && s.loc.z - z0 < 5) dGround = d;
+      if (vh > mh) mh = vh, mhAt = (int)i;
+      if (dash < 0 && s.dash) dash = (int)i;
       for (int k = 0; k < 3; ++k)
         if (seen[k] < 0 && (s.acts >> k & 1)) seen[k] = (int)i;
       dtSum += s.dt;
@@ -187,8 +201,8 @@ void Finish(const char* why) {
     char a[3][80];
     for (int k = 0; k < 3; ++k) at(seen[k], a[k]);
     double dr = seen[1] >= 0 && seen[2] >= 0 ? (g_s[seen[2]].t - g_s[seen[1]].t) * 1000 : -1;
-    snprintf(b, sizeof b, "H %.1f at %.0f ms | vzMax %.0f f%d | J %s | S %s | R %s | S->R %d f %.1f ms | up %d | fps %.1f | %s %zu f",
-             mz, tm * 1000, mv, mvAt, a[0], a[1], a[2], seen[2] - seen[1], dr, count,
+    snprintf(b, sizeof b, "D %.0f level %.0f end %.0f vh %.0f f%d act %c f%d | H %.1f at %.0f ms | vzMax %.0f f%d | J %s | S %s | R %s | S->R %d f %.1f ms | up %d | fps %.1f | %s %zu f",
+             md, dGround, dEnd, mh, mhAt, dash < 0 ? '-' : g_s[dash].dash, dash, mz, tm * 1000, mv, mvAt, a[0], a[1], a[2], seen[2] - seen[1], dr, count,
              dtSum > 0 ? (g_s.size() - 1) / dtSum : 0.0, why, g_s.size());
     if (g_trace) {
       wchar_t p[64];
@@ -216,17 +230,23 @@ void Finish(const char* why) {
 }  // namespace
 
 void SnapAt(int frame, const std::string& name) { g_snapName = name, g_snap = frame; }
-void SetPad(bool p) { g_pad = p; }
+void SetDevice(int d) { g_dev = d; }
 void SetTrace(bool on) { g_trace = on; }
-void SetJitter(int us) { g_jitter = us; }
+void SetFrames(double fps, int us, int spike, int spikeMs) { g_jitter = 0, g_base = fps, g_spike = spike, g_spikeMs = spikeMs, g_jitter = us; }
 void SetPhase(bool on) { g_phase = on; }
 
+// Uneven frames: waits inside the step of the game. (By pictures it did not work: the game made two short steps per picture.)
+static void UnevenStep(float) {
+  static double next = 0;
+  int us = g_jitter;
+  if (!us) return;
+  while (cuesound::Now() < next) YieldProcessor();
+  next = cuesound::Now() + 1 / g_base + (rand() % (2 * us + 1) - us) * 1e-6 + (g_spike && rand() % 100 < g_spike ? g_spikeMs * 1e-3 : 0);
+}
+
 void OnFrame(const game::World& w) {
-  if (int us = g_jitter) {
-    static double next = 0;
-    while (cuesound::Now() < next) YieldProcessor();
-    next = cuesound::Now() + 1 / 60.0 + (rand() % (2 * us + 1) - us) * 1e-6;
-  }
+  game::Field clock = g_jitter ? game::FieldOf(w.world, "TimeSeconds") : game::Field{};
+  engine::SetTick(clock.ok() ? w.world + clock.off : 0, &UnevenStep);
   if (w.gameDt > 0) g_frame = w.gameDt;
   int st = g_st;
   if (st != kWait && st != kRun) return;
@@ -266,7 +286,12 @@ void OnFrame(const game::World& w) {
     g_frozen = w.gameDt <= 0 ? g_frozen + 1 : 0;
     if (g_frozen > 5) return Finish("INVALID: paused");
   }
-  Sample s{g_t, w.gameDt, V(p, g_o.loc), vel, nt, game::GetByte(p, "DVJumpPhysics"), acts, game::GetInt(p, "m_TrickUpCount"), ""};
+  Sample s{g_t, w.gameDt, V(p, g_o.loc), vel, nt, game::GetByte(p, "DVJumpPhysics"), acts, game::GetInt(p, "m_TrickUpCount"), 0, ""};
+  {
+    std::string a = Actions(p);
+    s.dash = a.find("TrickUp") != std::string::npos ? 'U' : a.find("TrickDown") != std::string::npos ? 'D'
+             : a.find("MovingAerial") != std::string::npos ? 'A' : a.find("TeleportEvade") != std::string::npos ? 'G' : 0;
+  }
   if (g_trace) {
     char b[256];
     snprintf(b, sizeof b, "%d;%.0f;%.0f;%.0f;%.3f;%.3f;%.0f;%d;%d;%.3f;", util::ReadOr<int>(p + g_o.startJump) & 1,
@@ -294,6 +319,7 @@ void OnFrame(const game::World& w) {
     for (size_t i = g_s.size() - 8; i < g_s.size(); ++i) ground = ground && g_s[i].nt == 1;
     if (ground) return Finish("landed");
   }
+  if (!left && g_s.size() > 30 && s.loc.z - g_s[0].loc.z < -80) return Finish("fell");
   if (g_t > 12) Finish("timeout 12 s");
 }
 
@@ -317,7 +343,7 @@ std::string Try1(const std::string& spec) {
   g_waited = 0;
   g_stillT = 0;
   g_s.clear();
-  if (g_pad) state::padFake = true;
+  state::padFake = g_dev == 0;
   g_st = kWait;
   for (int k = 0; k < 4000 && g_st != kDone; ++k) Sleep(10);
   std::string r;

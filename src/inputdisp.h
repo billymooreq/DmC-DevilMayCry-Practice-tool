@@ -37,6 +37,7 @@ struct Bound {
   unsigned pad = 0;
 };
 bool Evade2Keys(const game::World& w, Bound& out);
+bool Evade1Keys(const game::World& w, Bound& out);
 
 struct Options {
   int style = 0;        // 0 Gamepad (Xbox buttons), 1 Keyboard (the keys bound in the game), 2 Text

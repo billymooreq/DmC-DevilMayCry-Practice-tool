@@ -60,6 +60,15 @@ void OnFrame(const game::World& w);
 void OnEvent(uintptr_t self, uintptr_t fn, void* parms, bool after);
 bool WantsEvents();  // any category that needs the observer is on
 
+// ---- for the evade timing (#36), game thread
+// Does a running strike process touch a body standing with its feet there (upright cylinder)?
+bool StrikeReaches(uintptr_t proc, game::Vec feet, float radius, float height);
+// Distance from a point to a moved volume (brush), < 0 inside; FLT_MAX = not a brush.
+// at: where it was (16 floats of VolumePlace), nullptr = where it is now.
+float VolumeDistance(uintptr_t actor, game::Vec p, const float* at = nullptr);
+bool VolumePlace(uintptr_t actor, float at[16]);
+bool IsAttackVolume(uintptr_t painVolume);  // a boss attack of the level script, not a hazard of the level
+
 // ---- render thread: draws the last collected frame under the menu
 void Draw();
 

@@ -200,7 +200,11 @@ double Now() {
   return (double)c.QuadPart / (double)f.QuadPart;
 }
 
-void Want(bool on) {
+void Want(bool on, int user) {
+  static std::atomic<unsigned> users{0};
+  unsigned bit = 1u << user;
+  unsigned now = on ? users.fetch_or(bit) | bit : users.fetch_and(~bit) & ~bit;
+  on = now != 0;
   if (on && !g_thread.exchange(true)) std::thread(Loop).detach();
   if (g_want.exchange(on) && !on) {
     std::lock_guard<std::mutex> lk(g_mu);

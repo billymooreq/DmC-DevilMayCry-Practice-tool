@@ -61,7 +61,7 @@ class AttackHitboxes : public Visual {
   AttackHitboxes()
       : Visual(Cat::Hitbox, "vis_hitboxes", "Attack hitboxes",
                "Draws attack hitboxes while they can hit: Dante's pink, enemies' red. Hits without a zone (guns on "
-               "a locked target, grabs) show as a line to the target.") {
+               "a locked target, grabs) show as a line to the target. Mundus' fists and spit are shown here too.") {
     params = {{"linger", "Keep on screen", 0.3f, 0.0f, 2.0f, "%.1f s", ParamKind::Slider, {},
                "How long an attack hitbox stays on screen after the hit.", 0.1f, 10.0f}};
   }

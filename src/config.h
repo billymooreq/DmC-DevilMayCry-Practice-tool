@@ -1,4 +1,5 @@
 #pragma once
+#include <map>
 #include <string>
 
 #include "hotkeys.h"
@@ -24,12 +25,15 @@ struct Config {
   bool pauseInMenu = true;  // the game stands still while the menu is open (in a mission)
   bool hideHints = false;   // "Disable hints": no description box at the bottom of the menu
   int uiColour = 0;         // Settings > "Interface colour" (#35): index in ui::kThemes ("ui_colour": "red" / "blue")
+  bool checkUpdates = true; // Settings > "Check for updates" (#38): one question to GitHub per game start (updater.h)
   bool debugMenu = false;   // "Unlock the game's debug menu": Pause + Angel + Demon opens it (devtools.cpp)
   int windowMode = 0;       // Settings > GAME WINDOW: 0 fullscreen, 1 fullscreen window, 2 window (winmode::Mode);
                             // read at game start (window_mode.cpp, DllMain); picking one restarts the game
 
   // Menu window, fractions of the screen (w <= 0 = not saved yet).
   float winX = 0, winY = 0, winW = 0, winH = 0;
+  float winWide = 0;                     // Cheats / Visuals made narrower by the player, css px (0 = the default)
+  std::map<std::string, float> winTabH;  // tabs the player made lower than they need: height, fraction of the screen
   // KEY BINDINGS window (#21, Hotkeys tab): open (shown again with the menu) and its place, fractions of the
   // screen (bindsW <= 0 = not moved yet: centred, the default size).
   bool bindsOpen = false;

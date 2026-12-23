@@ -42,9 +42,11 @@ std::atomic<size_t> g_pending{0};
 std::atomic<unsigned> g_frame{0};
 thread_local unsigned t_lastFrame = 0;
 std::atomic<void (*)()> g_frameCb{nullptr};
-uintptr_t g_clock = 0;  // SetTick, game thread only
-float g_clockLast = 0;
-void (*g_tickCb)(float) = nullptr;
+struct TickCb {  // SetTick, game thread only
+  void (*fn)(float) = nullptr;
+  uintptr_t clock = 0;
+  float last = 0;
+} g_ticks[4];
 void (*g_everyCb)() = nullptr;  // SetEvery, game thread only
 std::atomic<EventHook> g_eventHook{nullptr};
 std::atomic<EventHook> g_eventHookAfter{nullptr};
@@ -123,12 +125,14 @@ void __fastcall hkProcessEvent(void* self, void* /*edx*/, void* fn, void* parms,
         --t_depth;
       }
     }
-    if (float t; g_clock && util::Read(g_clock, t) && t != g_clockLast) {
-      float dt = t - g_clockLast;
-      g_clockLast = t;
+    for (TickCb& c : g_ticks) {
+      float t;
+      if (!c.clock || !util::Read(c.clock, t) || t == c.last) continue;
+      float dt = t - c.last;
+      c.last = t;
       if (dt > 0 && dt < 0.25f) {
         ++t_depth;
-        g_tickCb(dt);
+        c.fn(dt);
         --t_depth;
       }
     }
@@ -190,10 +194,16 @@ void NotifyFrame() { ++g_frame; }
 unsigned FrameCount() { return g_frame; }
 void SetFrameCallback(void (*fn)()) { g_frameCb = fn; }
 void SetTick(uintptr_t clock, void (*fn)(float)) {
-  g_tickCb = fn;
-  if (clock == g_clock) return;
-  g_clock = clock;
-  if (clock) util::Read(clock, g_clockLast);
+  TickCb* c = nullptr;
+  for (TickCb& x : g_ticks)
+    if (x.fn == fn) c = &x;
+  if (!c && !clock) return;
+  for (TickCb& x : g_ticks)
+    if (!c && !x.fn) c = &x;
+  if (!c || c->clock == clock) return;
+  c->fn = fn;
+  c->clock = clock;
+  if (clock) util::Read(clock, c->last);
 }
 void SetEvery(void (*fn)()) { g_everyCb = fn; }
 void SetEventHook(EventHook h) { g_eventHook = h; }

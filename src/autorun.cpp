@@ -1,4 +1,4 @@
-﻿#include "autorun.h"
+#include "autorun.h"
 
 #include <windows.h>
 
@@ -22,6 +22,7 @@
 #include "timers.h"
 #include "trick.h"
 #include "tricktiming.h"
+#include "evadetiming.h"
 #include "d3d9_hook.h"
 #include "features.h"
 #include "hotkeys.h"
@@ -38,6 +39,7 @@
 #include "state.h"
 #include "saveslots.h"
 #include "steam_guard.h"
+#include "updater.h"
 #include "ue3/dumper.h"
 #include "ue3/engine.h"
 #include "ue3/ue3.h"
@@ -653,19 +655,60 @@ void Exec(const std::vector<std::string>& cmds) {
     } else if (cmd == "tricktiming") {  // tricktiming [clear | set <key> <v>]: the TRICK TIMING panel's state and tries (#34)
       std::vector<std::string> a = Words(arg);
       if (arg == "clear") tricktiming::Clear();
+      if (arg == "calibrate") tricktiming::Calibrate();
       if (a.size() == 3 && a[0] == "set") {  // tricktiming set width|sound|size|exact <v>
         tricktiming::Options o = tricktiming::GetOptions();
         if (a[1] == "exact") o.exact = atoi(a[2].c_str()) != 0;
+        else if (a[1] == "lag") tricktiming::TestLag(atof(a[2].c_str()));
+        else if (a[1] == "offset") o.offset = atoi(a[2].c_str());
         else (a[1] == "width" ? o.width : a[1] == "sound" ? o.sound : o.size) = (float)atof(a[2].c_str());
         tricktiming::SetOptions(o);
       }
       for (const std::string& x : tricktiming::DebugLines()) LOG("autorun: tricktiming %s", x.c_str());
+    } else if (cmd == "evt") {  // evt [clear | sweep <from> <to> [step] [mods] | list <a,b,c> [mods] | wait <s>] (#36)
+      std::vector<std::string> a = Words(arg);
+      std::vector<int> l;
+      std::string mods;
+      if (arg == "clear") evadetiming::Clear();
+      if (a.size() >= 3 && a[0] == "sweep") {
+        int from = atoi(a[1].c_str()), to = atoi(a[2].c_str()), st = a.size() > 3 ? std::max(1, atoi(a[3].c_str())) : 1;
+        for (int f = from; f >= to; f -= st) l.push_back(f);
+        if (a.size() > 4) mods = a[4];
+      } else if (a.size() >= 2 && a[0] == "list") {
+        std::string s = a[1] + ",";
+        for (size_t i = 0, j; (j = s.find(',', i)) != std::string::npos; i = j + 1) l.push_back(atoi(s.c_str() + i));
+        if (a.size() > 2) mods = a[2];
+      }
+      if (!l.empty()) evadetiming::Sweep(l, mods);
+      if (a.size() >= 3 && a[0] == "await") {  // evt await <part of the name> <s>: until that boss attack has just begun
+        std::string n;
+        float t = 0;
+        for (int i = 0; i < atoi(a[2].c_str()) * 20; ++i, Sleep(50)) {
+          n = evadetiming::BossAttackNow(&t);
+          if (n.find(a[1]) != std::string::npos && t < 0.4f) break;
+          // Mundus only mocks while the player stands in the goo: jump out of it (pretend pad)
+          if (state::padFake) state::padFakeButtons = n.find("Mock") != std::string::npos && i % 10 < 4 ? 0x1000 : 0;
+        }
+        if (state::padFake) state::padFakeButtons = 0;
+        LOG("autorun: evt await %s -> '%s' %.2f s", a[1].c_str(), n.c_str(), t);
+        continue;
+      }
+      if (a.size() == 2 && a[0] == "wait") {
+        for (int i = 0; i < atoi(a[1].c_str()) * 10 && evadetiming::SweepLeft(); ++i) Sleep(100);
+        if (evadetiming::SweepLeft()) LOG("autorun: evt %d presses left", evadetiming::SweepLeft());
+        evadetiming::Sweep({}, "");
+      }
+      for (const std::string& x : evadetiming::DebugLines()) LOG("autorun: evt %s", x.c_str());
     } else if (cmd == "vsnap") {  // vsnap <frame> <name>: a screenshot at that frame of the next vtry
       if (size_t sp = arg.find(' '); sp != std::string::npos) trick::SnapAt(atoi(arg.c_str()), arg.substr(sp + 1));
-    } else if (cmd == "vset") {  // vset pad|kbd|trace|notrace|phase|nophase|jitter <us>
-      if (arg == "pad" || arg == "kbd") trick::SetPad(arg == "pad");
+    } else if (cmd == "vset") {  // vset pad|kbd|trace|notrace|phase|nophase|frames ...|delay <ms>
+      if (arg == "pad" || arg == "kbd" ) trick::SetDevice(arg == "kbd");
       else if (arg == "phase" || arg == "nophase") trick::SetPhase(arg == "phase");
-      else if (arg.rfind("jitter ", 0) == 0) trick::SetJitter(atoi(arg.c_str() + 7));
+      else if (arg.rfind("frames ", 0) == 0) {  // frames <fps> <+-us> [<% long> <ms longer>]; frames 60 0 = off
+        std::vector<std::string> a = Words(arg);
+        auto n = [&](size_t i) { return a.size() > i ? atoi(a[i].c_str()) : 0; };
+        trick::SetFrames(std::max(10, n(1)), n(2), n(3), n(4));
+      } else if (arg.rfind("delay ", 0) == 0) state::testDelayMs = atoi(arg.c_str() + 6), state::testKey = -1;  // the game gets the input so many ms later
       else trick::SetTrace(arg == "trace");
     } else if (cmd == "inputdisp") {  // inputdisp [rows N | probe <s> | set <key> <v> | clear] (#23)
       std::vector<std::string> a = Words(arg);
@@ -871,11 +914,16 @@ void Exec(const std::vector<std::string>& cmds) {
       LOG("autorun: labelwatch done (%d changes)", n);
     } else if (cmd == "overlay_force") {  // tests only: show the label without a cheat
       features::ForceOverlay();
-    } else if (cmd == "ui_win") {  // ui_win x y w h: menu window as fractions of the screen
+    } else if (cmd == "ui_win") {  // ui_win x y w h: menu window as fractions of the screen; ui_win alone: log its place
       std::vector<std::string> a = Words(arg);
       if (a.size() >= 4)
         menu::SetWindow((float)atof(a[0].c_str()), (float)atof(a[1].c_str()), (float)atof(a[2].c_str()),
                         (float)atof(a[3].c_str()));
+      else {
+        int w[4];
+        menu::WindowRect(w);
+        LOG("autorun: ui_win %d %d %d x %d", w[0], w[1], w[2], w[3]);
+      }
     } else if (cmd == "bindwin") {  // bindwin 0|1: KEY BINDINGS window (#21); bindwin cols: log its columns
       if (arg == "cols") LOG("autorun: bindwin columns=%d", menu::BindsWindowColumns());
       else menu::SetBindsWindow(atoi(arg.c_str()));
@@ -887,6 +935,13 @@ void Exec(const std::vector<std::string>& cmds) {
       else menu::PlaceBindsWindow(0, 0, 0, 0);
     } else if (cmd == "bindlayout") {  // bindlayout: KEY BINDINGS order against the rows of the tabs (draw them first)
       menu::CheckBindsLayout();
+    } else if (cmd == "upd") {  // upd [click | on | off]: the updater (#38) - what the header button / Settings do
+      std::vector<std::string> a = Words(arg);
+      if (!a.empty() && a[0] == "click") updater::Click();
+      if (!a.empty() && (a[0] == "on" || a[0] == "off")) g_cfg.checkUpdates = a[0] == "on", updater::SettingChanged();
+      updater::View v = updater::Get();
+      LOG("autorun: upd state %d (0 none, 1 available, 2 downloading, 3 done), version '%s', %d%%, error '%s'", (int)v.state,
+          v.version.c_str(), v.percent, v.error.c_str());
     } else if (cmd == "ui_set") {  // ui_set pause|hints|hidelog|dev|unknown|labelload|blue 0|1: menu settings for tests
       std::vector<std::string> a = Words(arg);
       if (a.size() >= 2) {

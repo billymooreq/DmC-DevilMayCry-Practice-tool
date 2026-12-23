@@ -28,16 +28,20 @@ struct Options {
   float bg = 0.6f;    // 0..1
   float width = 0.6f; // 0.3..1 of the screen
   float sound = 0.5f; // volume 0..1, 0 = off
+  int offset = 0;     // ms: the sounds come earlier (+) / later (-); the result does not depend on it
   bool exact = false;  // a press in the green is always a super jump (tricktiming.cpp Aim); off: user, 2026-12-22
 };
 Options GetOptions();
 void SetOptions(const Options& o);  // + autosave
 void Clear();
 void ResetPosition();
+void Calibrate();  // ten beeps to press on: sets Options::offset
+bool Calibrating(int* presses = nullptr);
 
 void LoadJson(const nlohmann::json& j);  // DmCPracticeTool.json "trick_timing"
 nlohmann::json SaveJson();
 
+void TestLag(double ms);  // (test stand) the bar is late and the tool does not know it
 std::vector<std::string> DebugLines();  // autorun "tricktiming"
 
 }  // namespace tricktiming

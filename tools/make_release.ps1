@@ -1,5 +1,5 @@
 # Builds the Release DLL and packs build\dist\DmCPracticeTool_v<version>.zip = dinput8.dll + README.txt + LICENSE
-# (no PDB). The version comes from kToolVersion in src\version.h. Prints the SHA-256 of the zip and the dll.
+# (no PDB), and build\dist\dinput8.dll + dinput8.dll.sha256 for the updater. All three go to the GitHub release. The version comes from kToolVersion in src\version.h. Prints the SHA-256 of the zip and the dll.
 #   .\tools\make_release.ps1 [-NoBuild]
 param([switch]$NoBuild)
 $ErrorActionPreference = 'Stop'
@@ -23,6 +23,13 @@ Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE.txt')
 $zip = Join-Path $dist "DmCPracticeTool_v$ver.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+# The updater inside the tool downloads these two (assets of the release, next to the zip).
+$one = Join-Path $dist 'dinput8.dll'
+Copy-Item $dll $one -Force
+$hash = (Get-FileHash $one -Algorithm SHA256).Hash
+[IO.File]::WriteAllText("$one.sha256", "$hash  dinput8.dll`n", (New-Object Text.UTF8Encoding $false))
+if ((Get-FileHash (Join-Path $stage 'dinput8.dll') -Algorithm SHA256).Hash -ne $hash) { throw 'the dll in the zip is another one' }
 Write-Host "zip: $zip"
+Write-Host "for the updater: $one, $one.sha256"
 Write-Host ("SHA-256 zip:         " + (Get-FileHash $zip -Algorithm SHA256).Hash)
 Write-Host ("SHA-256 dinput8.dll: " + (Get-FileHash $dll -Algorithm SHA256).Hash)

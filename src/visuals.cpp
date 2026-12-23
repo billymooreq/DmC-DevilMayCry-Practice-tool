@@ -21,6 +21,7 @@
 #include "log.h"
 #include "ue3/engine.h"
 #include "ue3/ue3.h"
+#include "ui.h"
 #include "util.h"
 
 namespace visuals {
@@ -292,6 +293,7 @@ struct Ghost {
   std::string label;
   float minLife = 0;  // instant events (direct hits) stay at least this long, whatever the slider says
   bool area = false;  // explosions / damage zones (own category and "Keep on screen")
+  bool strike = false;  // an explosion that is a boss' blow (Mundus' fists): also part of Attack hitboxes
 };
 std::deque<Ghost> g_ghosts;
 // Explosions and other damage zones (Cat::Area): live sources -> last capture; "active" while they can hurt.
@@ -368,7 +370,12 @@ ULONGLONG g_nextScan = 0;
 // BrushComponent -> its convex elements in local space: outline edges + a grid on the faces (invisible walls)
 struct ConvexShape {
   std::vector<std::pair<Vec, Vec>> edges, grid;
+  std::vector<bool> round;  // per edge: between two faces of a rounded side
   std::vector<std::pair<int, int>> gridFaces;  // grid lines of each face: [first, last)
+  struct Plane {
+    Vec p, n;  // local
+  };
+  std::vector<std::vector<Plane>> hulls;
 };
 std::unordered_map<uintptr_t, ConvexShape> g_convex;
 // Trigger grids in world space (loading zones are whole rooms: thousands of grid lines). Rebuilt when the
@@ -452,8 +459,8 @@ uint32_t Flags(uintptr_t obj) {
   // attacks that are actors hitting by their own shape: homing / targeted projectiles (Witch swords...), touch
   // actors (Witch gun shards, Rage spikes), ricochet shots
   if (is("NTCombat_ProjectileTargeted") || is("DVGunShardsActor") || is("DVCombat_RageSpikeCluster") ||
-      is("DVCombat_RicoShotProjectile") || is("DVHomingMissile"))
-    f |= kAttackActor;
+      is("DVCombat_RicoShotProjectile") || is("DVHomingMissile") || is("DVCombat_MundusAttackObject_Single"))
+    f |= kAttackActor;  // the last one: debris Mundus throws (#36), its volume is in its definition
   // Tyrant / Butcher charge: the body itself hits (Touch / CollisionNotify of the moving pawn)
   if (is("DVAction_ChargeableEnemy_Attack")) f |= kChargeAction;
   // boss attacks out of the level (Hunter's blades, Mundus' Spawn snakes...): a damage cylinder while striking
@@ -775,7 +782,7 @@ void CaptureProjectile(uintptr_t proj) {
 std::unordered_set<uintptr_t> g_attackActors;
 std::unordered_map<uintptr_t, double> g_charges;  // charge actions -> last OnTick
 bool DrawVolume(const Sink& sink, uintptr_t actor, const game::Pov& cam, float maxDist, Vec& top, bool fade = false,
-                bool grid = false, bool gridNear = false);
+                bool grid = false, bool gridNear = false, bool outline = false);
 void CaptureAttackActor(uintptr_t a, const game::Pov& cam) {
   double& last = g_projectiles[a];
   if (last > 0 && g_clock - last < 1.0 / 60.0) return;
@@ -791,6 +798,11 @@ void CaptureAttackActor(uintptr_t a, const game::Pov& cam) {
   Vec loc{};
   if (!ActorLoc(a, loc)) return;
   uintptr_t vol = game::FieldOf(a, "m_StrikeVolume").ok() ? GetObj(a, "m_StrikeVolume") : 0;
+  uintptr_t def = !vol && game::FieldOf(a, "m_AttackObjectDef").ok() ? GetObj(a, "m_AttackObjectDef") : 0;
+  if (def) {  // Mundus' debris: faint while it circles around him, bright once it flies at its target
+    vol = GetObj(def, "m_AttackVolume");
+    if (!GetObj(a, "m_AttackTarget") || GetFloat(a, "m_AttackTime") <= 0) s.col = g.col = WithAlpha(g.col, 0.35f);
+  }
   bool ok = false;
   if (vol && (Flags(vol) & (kVolCapsule | kVolArc | kVolCone | kVolTwoArcs))) {
     Vec dir{};
@@ -982,8 +994,17 @@ void CaptureDtWave(uintptr_t pawn) {
   g_ghosts.push_back(std::move(g));
 }
 
+// Mundus' fists and spit are explosions in the game, to the player they are his attacks: Attack hitboxes shows them too.
+bool IsMundusBlow(uintptr_t src) {
+  if (!(Flags(src) & kExplosion)) return false;
+  uintptr_t who = GetObj(src, "m_Originator");
+  return who && ue3::IsObject(who) && ue3::ClassNameOf(who).find("Mundus") != std::string::npos;
+}
+
 void CaptureArea(uintptr_t src, bool force = false) {
-  if (!g_on[(int)Cat::Area] || !ue3::IsObject(src)) return;
+  if (!ue3::IsObject(src)) return;
+  bool strike = g_on[(int)Cat::Hitbox] && IsMundusBlow(src);
+  if (!g_on[(int)Cat::Area] && !strike) return;
   AreaSrc& as = g_areas[src];
   if (as.lastCapture == g_clock && as.lastCapture >= 0) return;  // once per frame
   if (!force && as.lastCapture >= 0 && g_clock - as.lastCapture < 1.0 / 60.0) return;
@@ -991,7 +1012,8 @@ void CaptureArea(uintptr_t src, bool force = false) {
   g.key = src;
   g.t = g_clock;
   g.area = true;
-  g.col = Color(Cat::Area);
+  g.strike = strike;
+  g.col = strike ? EnemyHitboxColor() : Color(Cat::Area);
   Sink s{&g.lines, g.col};
   uint32_t f = Flags(src);
   bool ok = false, hurting = false;
@@ -1069,6 +1091,8 @@ void OnContact(uintptr_t nucleus, uintptr_t contact, bool markers, bool hitbox) 
   bool direct = !(g_lastVolumeHit.t == g_clock && g_lastVolumeHit.owner == attacker);
   if (markers && (point || direct)) AddMarker(point ? p : MidOf(victim), IsDante(attacker));
   if (!hitbox || !direct || !attacker || attacker == victim) return;
+  uintptr_t minion = GetObj(contact, "OriginatorMinion");
+  if (minion && ue3::IsObject(minion) && IsMundusBlow(minion)) return;  // its sphere is drawn
   Ghost g;
   g.key = contact;
   g.t = g_clock;
@@ -1520,7 +1544,15 @@ const ConvexShape& ConvexOf(uintptr_t brush) {
         for (int i : {a, b, c}) fc->pts.push_back(v[i]);
       }
       for (auto& [k, ns] : normals)
-        if (ns.size() != 2 || Dot(ns[0], ns[1]) < 0.999f) shape.edges.push_back({v[k.first], v[k.second]});
+        if (ns.size() != 2 || Dot(ns[0], ns[1]) < 0.999f) {
+          shape.edges.push_back({v[k.first], v[k.second]});
+          shape.round.push_back(ns.size() == 2 && Dot(ns[0], ns[1]) > 0.9f);
+        }
+      Vec mid{};
+      for (const Vec& p : v) mid = mid + p * (1.0f / v.size());
+      shape.hulls.emplace_back();
+      for (const Face& fc : faces)
+        shape.hulls.back().push_back({fc.pts[0], Dot(fc.n, fc.pts[0] - mid) < 0 ? fc.n * -1.0f : fc.n});
       for (const Face& fc : faces) {
         int first = (int)shape.grid.size();
         FaceGrid(fc.pts, fc.n, shape.grid);
@@ -1531,13 +1563,30 @@ const ConvexShape& ConvexOf(uintptr_t brush) {
   return g_convex[brush] = std::move(shape);
 }
 
+// A pain volume that is an attack: it hurts Dante's last-second-evade double too, so it can be evaded.
+bool IsAttackPain(uintptr_t vol) {
+  static std::unordered_map<uintptr_t, bool> known;
+  static unsigned gen = ~0u;
+  if (gen != game::W().gen) known.clear(), gen = game::W().gen;
+  auto it = known.find(vol);
+  if (it != known.end()) return it->second;
+  bool yes = false;
+  ue3::TArrayRaw l{};
+  if (ReadArr(vol, "IncludeClasses", l))
+    for (int i = 0; i < l.num && i < 32; ++i) {
+      uintptr_t c = util::ReadOr<uintptr_t>(l.data + i * 4);
+      yes |= c && ue3::IsObject(c) && ue3::ObjName(c) == "DVCombat_LastSecondEvadeCollisionProxy";
+    }
+  return known[vol] = yes;
+}
+
 // Shape of a trigger / wall actor: its collision component (cylinder / brush), else its bounds. fade: the farther
 // from the camera, the fainter (walls of other rooms show through the near ones otherwise).
 // grid: the 1 m grid on the faces too (walls nearer than 25 m). gridNear (triggers): only the grid lines within
 // 25 m of the camera, fading out toward that distance - loading zones are whole rooms, their full grid would be
 // thousands of lines.
 bool DrawVolume(const Sink& sink, uintptr_t actor, const game::Pov& cam, float maxDist, Vec& top, bool fade,
-                bool grid, bool gridNear) {
+                bool grid, bool gridNear, bool outline) {
   uintptr_t comp = GetObj(actor, "CollisionComponent");
   if (!comp) return false;
   // PrimitiveComponent.Bounds = BoxSphereBounds { Origin, BoxExtent, SphereRadius }
@@ -1565,7 +1614,8 @@ bool DrawVolume(const Sink& sink, uintptr_t actor, const game::Pov& cam, float m
     const ConvexShape& shape = ConvexOf(comp);
     if (!shape.edges.empty() && lf.ok() && util::SafeRead(comp + lf.off, m, sizeof m)) {
       Xf t2 = FromMatrix(m);
-      for (auto& [a, b] : shape.edges) s.L(t2.P(a), t2.P(b));
+      for (size_t i = 0; i < shape.edges.size(); ++i)
+        if (!outline || !shape.round[i] || i % 6 == 0) s.L(t2.P(shape.edges[i].first), t2.P(shape.edges[i].second));
       if (grid && dist < 2500) {
         Sink gs = s;
         gs.col = WithAlpha(s.col, 0.45f);
@@ -1719,6 +1769,96 @@ nlohmann::json SaveJson() {
           {"trigger_grid", o.triggerGrid}};
 }
 
+// ------------------------------------------------------------------ does it reach a standing body? (evade timing, #36)
+namespace {
+bool SphereIn(uintptr_t vol, Vec loc, const int rot[3], Vec p, float r) {
+  uint32_t f = Flags(vol);
+  Xf base = FromRot(rot, loc);
+  auto local = [](const Xf& t, Vec q) {
+    Vec d = q - t.o;
+    return Vec{Dot(d, t.x), Dot(d, t.y), Dot(d, t.z)};
+  };
+  if (f & kVolCapsule) {
+    float R = GetFloat(vol, "Radius"), len = GetFloat(vol, "Length");
+    Vec offLoc{};
+    int offRot[3] = {0, 0, 0};
+    ReadAt(vol, "m_LocationOffset", offLoc);
+    game::Field fr = game::FieldOf(vol, "m_RotationOffset");
+    if (fr.ok()) util::SafeRead(vol + fr.off, offRot, 12);
+    Vec q = local(Then(FromRot(offRot, offLoc), base), p);
+    q.x -= std::clamp(q.x, 0.0f, std::max(len, 0.0f));
+    return Len(q) <= R + r;
+  }
+  if (f & kVolArc) {
+    float R = GetFloat(vol, "Range"), h = GetFloat(vol, "Height"), w = GetFloat(vol, "BoxWidth");
+    float half = std::clamp(GetFloat(vol, "Angle"), 0.5f, 360.0f) * 0.5f * kPi / 180.0f;
+    Vec q = local(base, p);
+    float d = std::sqrt(q.x * q.x + q.y * q.y);
+    if (q.z < -r || q.z > h + r || d > R + r || q.x < -r || (w > 0 && std::fabs(q.y) > w * 0.5f + r)) return false;
+    return d <= r || std::fabs(std::atan2(q.y, q.x)) <= half + std::asin(std::min(1.0f, r / d));
+  }
+  if (f & kVolCone) {
+    float h = GetFloat(vol, "m_Height"), rf = GetFloat(vol, "m_FarRadius"), rn = GetFloat(vol, "m_NearRadius");
+    Vec q = local(base, p);
+    if (h <= 0 || q.x < -r || q.x > h + r) return false;
+    return std::sqrt(q.y * q.y + q.z * q.z) <= rn + (rf - rn) * std::clamp(q.x / h, 0.0f, 1.0f) + r;
+  }
+  if (f & kVolTwoArcs)
+    for (const char* which : {"One", "Two"}) {
+      char fa[48], fo[48];
+      snprintf(fa, sizeof fa, "m_Arc%s", which);
+      snprintf(fo, sizeof fo, "m_Arc%sRotationOffset", which);
+      int off[3] = {0, 0, 0};
+      game::Field fr = game::FieldOf(vol, fo);
+      if (fr.ok()) util::SafeRead(vol + fr.off, off, 12);
+      int r2[3] = {rot[0] + off[0], rot[1] + off[1], rot[2] + off[2]};
+      uintptr_t arc = GetObj(vol, fa);
+      if (arc && !(Flags(arc) & kVolTwoArcs) && SphereIn(arc, loc, r2, p, r)) return true;
+    }
+  return false;
+}
+}  // namespace
+
+bool StrikeReaches(uintptr_t proc, game::Vec feet, float radius, float height) {
+  uintptr_t vol = GetObj(proc, "m_StrikeVolume");
+  Vec loc{};
+  int rot[3];
+  game::Field fr = game::FieldOf(proc, "m_Rotation");
+  if (!vol || !ReadAt(proc, "m_Location", loc) || !fr.ok() || !util::SafeRead(proc + fr.off, rot, 12)) return false;
+  if (loc.x == 0 && loc.y == 0 && loc.z == 0) return false;  // not placed yet
+  for (int i = 0; i <= 6; ++i) {
+    float z = radius + (std::max(height, 2 * radius) - 2 * radius) * i / 6;
+    if (SphereIn(vol, loc, rot, Vec{feet.x, feet.y, feet.z + z}, radius)) return true;
+  }
+  return false;
+}
+
+bool IsAttackVolume(uintptr_t v) { return IsAttackPain(v); }
+
+bool VolumePlace(uintptr_t actor, float at[16]) {
+  uintptr_t comp = GetObj(actor, "CollisionComponent");
+  if (!comp || !(Flags(comp) & kBrushComp)) return false;
+  game::Field lf = game::FieldOf(comp, "LocalToWorld");
+  return lf.ok() && util::SafeRead(comp + lf.off, at, 16 * sizeof(float));
+}
+
+float VolumeDistance(uintptr_t actor, game::Vec p, const float* at) {
+  float m[16];
+  if (at) memcpy(m, at, sizeof m);
+  else if (!VolumePlace(actor, m)) return FLT_MAX;
+  uintptr_t comp = GetObj(actor, "CollisionComponent");
+  if (!comp || !(Flags(comp) & kBrushComp)) return FLT_MAX;
+  Xf t = FromMatrix(m);
+  Vec q{p.x, p.y, p.z};
+  float best = FLT_MAX;
+  for (const auto& hull : ConvexOf(comp).hulls) {
+    float d = -FLT_MAX;
+    for (const ConvexShape::Plane& pl : hull) d = std::max(d, Dot(Norm(t.D(pl.n)), q - t.P(pl.p)));
+    if (!hull.empty()) best = std::min(best, d);
+  }
+  return best;
+}
+
 bool WantsEvents() { return g_on[(int)Cat::Hitbox] || g_on[(int)Cat::HitMarker] || g_on[(int)Cat::Area] || g_auditOn; }
 
 void OnEvent(uintptr_t self, uintptr_t fn, void* parms, bool after) {
@@ -1741,9 +1881,10 @@ void OnEvent(uintptr_t self, uintptr_t fn, void* parms, bool after) {
     if (n == g_names.cleanup) g_charges.erase(self);
     else g_charges[self] = g_clock;
   }
-  if (g_on[(int)Cat::Area] && (n == g_names.tick || n == g_names.destroyed || n == g_names.damageTick ||
-                                n == g_names.preBegin || n == g_names.afterDelay)) {
+  if ((g_on[(int)Cat::Area] || hitbox) && (n == g_names.tick || n == g_names.destroyed || n == g_names.damageTick ||
+                                            n == g_names.preBegin || n == g_names.afterDelay)) {
     uint32_t f = Flags(self);
+    if (!g_on[(int)Cat::Area]) f &= kExplosion;  // Attack hitboxes alone: only Mundus' blows (CaptureArea checks)
     if (f & kEnvAttacker) {
       if (n == g_names.destroyed) g_envAttackers.erase(self);
       else g_envAttackers.insert(self);
@@ -1757,7 +1898,7 @@ void OnEvent(uintptr_t self, uintptr_t fn, void* parms, bool after) {
       // the frame they went off); damage zones: before each DamageTick (the hit check)
       if (n == g_names.destroyed && !after) {
         CaptureArea(self, true);
-        g_areas[self].active = false;
+        if (auto it = g_areas.find(self); it != g_areas.end()) it->second.active = false;
       } else if (n == g_names.tick && after && (f & kExplosion)) {
         CaptureArea(self);
       } else if ((n == g_names.damageTick || n == g_names.afterDelay) && !after && (f & kRadialDamager)) {
@@ -1808,7 +1949,7 @@ void OnEvent(uintptr_t self, uintptr_t fn, void* parms, bool after) {
               g_testMin = std::min(g_testMin, h), g_testMax = std::max(g_testMax, h);
             }
           }
-          if (minion && g_on[(int)Cat::Area] && (Flags(minion) & (kExplosion | kRadialDamager))) CaptureArea(minion, true);
+          if (minion && (g_on[(int)Cat::Area] || hitbox) && (Flags(minion) & (kExplosion | kRadialDamager))) CaptureArea(minion, true);
           if (g_auditOn) {
             uintptr_t attacker = GetObj(contact, "OriginatorActor");
             AuditHit(self, contact, !(g_lastVolumeHit.t == g_clock && g_lastVolumeHit.owner == attacker));
@@ -1873,11 +2014,11 @@ void OnFrame(const game::World& w) {
     it = game::Alive(it->first) && g_clock - it->second < 0.5 ? std::next(it) : g_projectiles.erase(it);
   for (auto it = g_areas.begin(); it != g_areas.end();)
     it = game::Alive(it->first) && g_clock - it->second.lastCapture < 5.0 ? std::next(it) : g_areas.erase(it);
-  if (!g_on[(int)Cat::Area]) g_areas.clear();
+  if (!g_on[(int)Cat::Area] && !g_on[(int)Cat::Hitbox]) g_areas.clear();
   if (!g_on[(int)Cat::Hitbox] || !g_on[(int)Cat::Area]) {
     bool keepHit = g_on[(int)Cat::Hitbox], keepArea = g_on[(int)Cat::Area];
     g_ghosts.erase(std::remove_if(g_ghosts.begin(), g_ghosts.end(),
-                                  [&](const Ghost& g) { return g.area ? !keepArea : !keepHit; }),
+                                  [&](const Ghost& g) { return !(g.area && keepArea) && !((!g.area || g.strike) && keepHit); }),
                    g_ghosts.end());
   }
   if (g_on[(int)Cat::Hitbox]) {
@@ -1967,7 +2108,7 @@ void OnFrame(const game::World& w) {
     }
     bool latest = newest[g.key] == g.t;
     if (g.area && !latest) continue;  // a growing explosion: only its current size (no trail of older spheres)
-    float life = std::max(g.area ? areaLinger : linger, g.minLife);
+    float life = std::max(g.area && !g.strike ? areaLinger : linger, g.minLife);
     float alpha;
     if (active && latest) alpha = 1.0f;  // still checking hits
     else if (life > 0 && age <= life) alpha = 0.85f * (1.0f - (float)(age / life)) + 0.1f;
@@ -2002,7 +2143,8 @@ void OnFrame(const game::World& w) {
   bool walls = g_on[(int)Cat::Walls], hazards = g_on[(int)Cat::Hazard];
   std::unordered_set<uintptr_t> levels;
   g_shapeNow.clear();
-  if (trig || walls || hazards) {
+  bool hits = g_on[(int)Cat::Hitbox];
+  if (trig || walls || hazards || hits) {
     ScanTick(w);
     levels = VisibleLevels(w);
   }
@@ -2046,6 +2188,29 @@ void OnFrame(const game::World& w) {
     if (inc == 1) return true;
     return GetBool(vol, "bAllClassesIncluded");
   };
+  // Boss attacks made in the level script: a pain volume riding on a moving object (Mundus' goop arm, #36). The game
+  // marks the ones that are attacks itself: Dante's last-second-evade double is in their class list.
+  if (hits)
+    for (uintptr_t a : g_pains) {
+      if (!game::Alive(a) || GetBool(a, "bDeleteMe") || !IsAttackPain(a)) continue;
+      if (!GetBool(a, "bEnabled") || !GetBool(a, "bCollideActors")) continue;
+      Ghost g;
+      g.key = a;
+      g.t = g_clock;
+      g.col = EnemyHitboxColor();
+      double& last = g_projectiles[a];
+      if (last > 0 && g_clock - last < 1.0 / 60.0) continue;
+      last = g_clock;
+      Vec top{};
+      if (!DrawVolume(Sink{&g.lines, g.col}, a, f->cam, FLT_MAX, top, false, false, false, true)) continue;
+      g_shapeNow.insert(a);
+      g.label = "Moving attack (hurts on touch)";
+      g.labelAt = top;
+      // it moves: only its last place stays on screen, no trail
+      g_ghosts.erase(std::remove_if(g_ghosts.begin(), g_ghosts.end(), [&](const Ghost& o) { return o.key == a; }), g_ghosts.end());
+      g_ghosts.push_back(std::move(g));
+      if (g_ghosts.size() > 800) g_ghosts.pop_front();
+    }
   if (hazards) {
     // Level hazards: pain volumes (NTPainVolume / DVPainVolume) - fire, spikes, poison of the level. They hurt what
     // touches the volume (entry damage, then every m_fDamageInterval s); faint with "(off)" while switched off.
@@ -2166,7 +2331,7 @@ void OnFrame(const game::World& w) {
     g_triggers.clear();
     g_streamVols.clear();
   }
-  if (!trig && !walls && !hazards && (g_scan.running || g_nextScan)) {
+  if (!trig && !walls && !hazards && !hits && (g_scan.running || g_nextScan)) {
     g_scan = Scan{};
     g_nextScan = 0;
     g_walls.clear();
@@ -2269,8 +2434,8 @@ void Draw() {
   if (!occ) g_groupVisible.clear();
   int labelsHidden = 0;
   if (!f->labels.empty()) {
-    ImFont* font = ImGui::GetFont();
-    float px = ImGui::GetFontSize() * 0.95f;
+    ImFont* font = ui::Get(ui::F::Mono, ImGui::GetFontSize() * 0.95f);
+    float px = font->FontSize;  // the size it was built for: sharp
     for (const Label& l : f->labels) {
       if (occ && l.group) {  // a trigger hidden behind walls: no label either (not known yet: shown)
         auto it = g_groupVisible.find(l.group);

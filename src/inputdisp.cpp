@@ -497,11 +497,11 @@ bool ReadButtons(const game::World& w, Buttons& out) {
   return true;
 }
 
-bool Evade2Keys(const game::World& w, Bound& out) {
+static bool KeysOf(int action, const game::World& w, Bound& out) {
   Buttons b;
   if (!ReadButtons(w, b)) return false;
   ReadIni(false);
-  int n = g_map.btn[kEvade2][0];
+  int n = g_map.btn[action][0];
   if (!Valid(n)) return false;
   static const std::pair<const char*, unsigned> kPad[] = {
       {"A", 0x1000}, {"B", 0x2000}, {"X", 0x4000}, {"Y", 0x8000}, {"LB", 0x100}, {"RB", 0x200}, {"L3", 0x40}, {"R3", 0x80},
@@ -514,6 +514,8 @@ bool Evade2Keys(const game::World& w, Bound& out) {
     if (g_padName[n] == p.first) out.pad = p.second;
   return true;
 }
+bool Evade2Keys(const game::World& w, Bound& out) { return KeysOf(kEvade2, w, out); }
+bool Evade1Keys(const game::World& w, Bound& out) { return KeysOf(kEvade1, w, out); }
 
 void OnFrame(const game::World& w) {
   bool probe = g_probeUntil.load() > 0;

@@ -14,6 +14,9 @@ inline std::atomic<bool> freecamMute{false};
 inline std::atomic<bool> padFake{false};
 inline std::atomic<unsigned> padFakeButtons{0};
 inline std::atomic<int> padFakeLX{0}, padFakeLY{0};
+// Tests (#37): input the game gets later than the "button" went down, ms: the pretend pad and the stand's keys.
+inline std::atomic<int> testDelayMs{0};
+inline std::atomic<int> testKey{-1};  // with a delay: the trick key itself, 0 / 1; -1 = look at the real one
 inline std::atomic<unsigned> xinputCalls[4] = {0, 0, 0, 0};  // XInputGetState calls per pad index (padfake log)
 // Mouse movement while muted, per source the game reads (DirectInput state / buffered data, Raw Input).
 // Freecam takes them with exchange(0). Counters: how often each source was seen (which one the game uses).

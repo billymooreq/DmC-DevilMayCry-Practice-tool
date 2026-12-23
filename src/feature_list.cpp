@@ -12,6 +12,7 @@
 #include "speedrun.h"
 #include "inputdisp.h"
 #include "tricktiming.h"
+#include "evadetiming.h"
 #include "timers.h"
 #include "damagelog.h"
 #include "devtools.h"
@@ -587,6 +588,7 @@ std::vector<Feature*> CreateAll() {
   for (Feature* f : CreateEnemyFeatures()) all.push_back(f);
   for (Feature* f : CreateVisualFeatures()) all.push_back(f);
   for (Feature* f : inputdisp::CreateFeatures()) all.push_back(f);
+  for (Feature* f : evadetiming::CreateFeatures()) all.push_back(f);
   for (Feature* f : tricktiming::CreateFeatures()) all.push_back(f);
   for (Feature* f : timers::CreateFeatures()) all.push_back(f);
   for (Feature* f : speedrun::CreateFeatures()) all.push_back(f);
@@ -600,6 +602,7 @@ void SetGlideTrace(bool on) { g_glideTrace = on; }
 void OnGameEvent(void* self, void* fn, void* parms) {
   if (!FeaturesAllowed()) return;
   if (visuals::WantsEvents()) visuals::OnEvent((uintptr_t)self, (uintptr_t)fn, parms, false);
+  if (evadetiming::WantsEvents()) evadetiming::OnEvent((uintptr_t)self, (uintptr_t)fn, parms, false);
   cutscenes::OnEvent((uintptr_t)self, (uintptr_t)fn);
   popups::OnEvent((uintptr_t)self, (uintptr_t)fn);
   timers::OnEvent((uintptr_t)self, (uintptr_t)fn);
@@ -617,6 +620,7 @@ void OnGameEventAfter(void* self, void* fn, void* parms) {
   camera::OnEventAfter((uintptr_t)self, (uintptr_t)fn, parms);
   enemies::OnEventAfter((uintptr_t)self, (uintptr_t)fn);
   if (visuals::WantsEvents()) visuals::OnEvent((uintptr_t)self, (uintptr_t)fn, parms, true);
+  if (evadetiming::WantsEvents()) evadetiming::OnEvent((uintptr_t)self, (uintptr_t)fn, parms, true);
   if (!damagelog::On() || !parms) return;
   uintptr_t f = (uintptr_t)fn;
   if (!f || (f != g_dmg.fnDV && f != g_dmg.fnNT)) return;

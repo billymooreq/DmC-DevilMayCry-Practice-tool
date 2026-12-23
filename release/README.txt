@@ -5,7 +5,8 @@ How to install:
 2. Open the folder Binaries\Win32.
 3. Put dinput8.dll from this zip there (next to DMC-DevilMayCry.exe).
 4. Start the game and press Insert to open the menu.
-5. To remove the tool, delete dinput8.dll from that folder.
+5. To update later: when a new version is out, UPDATE! appears at the top of the menu. Click it and restart the game.
+6. To remove the tool, delete dinput8.dll from that folder.
 
 Help, features and questions: https://github.com/billymooreq/DmC-DevilMayCry-Practice-tool
 

@@ -7,12 +7,14 @@
 #include "game.h"
 #include "input.h"
 #include "log.h"
+#include "menu.h"
 #include "state.h"
 #include "savestate.h"
 #include "steam_guard.h"
 #include "ue3/engine.h"
 #include "ue3/dumper.h"
 #include "ue3/ue3.h"
+#include "updater.h"
 #include "version.h"
 #include "window_mode.h"
 
@@ -26,6 +28,7 @@ static DWORD WINAPI InitThread(LPVOID) {
 
   features::Init();  // before the config: it holds the feature binds and presets
   LoadConfig();
+  updater::Start();  // threads of its own: the start of the game never waits for the network
   if (g_cfg.debugMenuOpenAtStart) state::menuOpen = true;
 
   input::InstallGlobalHooks();
@@ -53,7 +56,9 @@ static DWORD WINAPI InitThread(LPVOID) {
   if (GetEnvironmentVariableA("DMCPT_TEST_SCAN", nullptr, 0)) dumper::RunAsync(dumper::Kind::Layout);
   // Test hook of the offline host (screenshots of the menu and the label at other resolutions): shows both.
   // It can only show the label, never hide or move it.
-  if (GetEnvironmentVariableA("DMCPT_TEST_UI", nullptr, 0)) {
+  char tab[32] = "";  // the value: "1" or a tab's name
+  if (GetEnvironmentVariableA("DMCPT_TEST_UI", tab, sizeof tab)) {
+    menu::SelectTab(tab);
     state::menuOpen = true;
     features::ForceOverlay();
   }
